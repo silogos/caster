@@ -108,7 +108,7 @@ Supersedes the `Preset | Custom` console, the Advanced page and the single setti
   | Picture | Resolution, frame rate, bitrate range: one slider with two thumbs, the least and the most (1–20 Mbps). The sender never goes under the least, whatever the pressure choice ([ADR-023](../decisions/ADR-023-keep-frame-rate-follows-the-network.md), revised) |
   | Behaviour | Under network pressure (libwebrtc's); Automatic quality (the app's: one or two steps down in a thermal emergency, back once it cools — [ADR-025](../decisions/ADR-025-automatic-quality-acts-on-a-thermal-emergency.md)) |
   | Encoder | Encoder, video codec, H.264 profile, encoder fps limit |
-  | Audio | Low-latency audio (Low latency / Standard) |
+  | Audio | Low-latency audio (Low latency / Standard). *Since [ADR-040](../decisions/ADR-040-a-cast-can-send-sound-without-a-picture.md):* Audio only (On / Off) comes first in this card |
 
   Every change saves at once and applies to the next cast. A name saves as it is typed, as long as it is not empty; typing past 20 characters is ignored.
 - **No gear and no Advanced page.** "Encoder in use" is a row in the STATUS zone while casting.
@@ -135,4 +135,31 @@ Mobile `testDebugUnitTest`: 437 tests, 0 failures, 2 skipped. New or rewritten: 
 - A built-in profile cannot be changed in place; the user copies it first.
 - The live dials are gone: during a cast the picture is steered by picking a profile.
 - Automatic quality acts only at thermal CRITICAL ([ADR-025](../decisions/ADR-025-automatic-quality-acts-on-a-thermal-emergency.md)), which the measured tablet has never reached: the rule is proven by its tests only.
+
+## Audio only in a profile (2026-12-05, [ADR-040](../decisions/ADR-040-a-cast-can-send-sound-without-a-picture.md))
+
+Adds one value to what a profile fixes. Behavior, limits and the verification record: [audio-only-cast.md](audio-only-cast.md).
+
+### What the user sees
+
+- **A sixth built-in profile, Audio only**, last in the list after Capture. Its line reads `sound only · low latency`, and its intent line says that Android will still ask to share the screen.
+- **In the editor**, the Audio card starts with **Audio only** (On / Off). With it on, the Picture, Behaviour and Encoder cards are hidden: an audio-only cast has no use for them. Their values stay saved, so switching it off brings the cards back as they were.
+- **Add profile**'s summary shows an audio-only profile's sound line and no behaviour line.
+- **Home** while an audio-only cast runs: the transport reads **Stop sharing audio**, the STATUS readout says `audio only`, and the encoder and adaptive rows and the virtual-camera card are hidden. The profile list then means the next cast, as it does when idle.
+
+### The model
+
+- `ProfileValues.audioOnly` (default off) and `CastConfig.audioOnly`, converted in `CastSettings.configFor` as every other value.
+- `QualityProfile.AUDIO_ONLY`: Low latency; its picture values copy Balanced's and are never used. `QualityProfile.PICTURE_PROFILES` leaves it out, so nothing that matches a profile by its picture (the lit row, `matchingProfile`) can land on it.
+- `CastSettings.cableActive`: the cable's profile as values, the accessor `active` already had for Wi-Fi.
+
+### Persistence (v9 → v10)
+
+v10 has v9's shape plus `audioOnly` in every profile's values and in the stored selection; a v9 document reads it as off and is written forward, like every step before it. Tests: `CastSettingsCodecTest` (v10 round trip, a literal v9 document, an unknown v11 refused), `QualityProfileTest`, `CableProfileTest`.
+
+### Verification (2026-12-05)
+
+Mobile `testDebugUnitTest`: 475 tests, 0 failures, 2 skipped. `HomeContentUiTest` and `QualityConsoleCardUiTest` cover the button, the readout and the hidden rows; `ProfileScreensUiTest` covers the switch hiding the three cards.
+
+**Not done:** a walk on the tablet.
 

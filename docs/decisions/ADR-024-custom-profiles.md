@@ -28,7 +28,7 @@ The product owner's direction (2026-11-11): add custom profiles; with every sett
 | Picture | Resolution, frame rate, bitrate range (the least and the most; the sender never goes under the least — ADR-023, revised) | |
 | Behaviour | Under network pressure, Automatic quality (which acts on a thermal emergency only — [ADR-025](ADR-025-automatic-quality-acts-on-a-thermal-emergency.md)) | |
 | Encoder | Encoder (hardware / software), video codec, H.264 profile, encoder fps limit | |
-| Audio | Game-audio transport (Low latency / Standard) | Game audio on/off, Microphone on/off, which microphone |
+| Audio | Game-audio transport (Low latency / Standard). *Extended by [ADR-040](ADR-040-a-cast-can-send-sound-without-a-picture.md):* Audio only — a cast with sound and no picture | Game audio on/off, Microphone on/off, which microphone |
 
 - **Four built-in profiles**, fixed: they cannot be edited, renamed or deleted. Their picture and pressure strategy are the presets' as before; the rest is the shipped default (hardware, H.264, automatic quality on, standard audio).
 - **The user's own profiles**: a name (up to 20 characters) over its own values. Add, edit, duplicate, delete. Up to 12. A new profile is always a copy, of the values on screen or of any profile, so it never starts from values nobody chose.

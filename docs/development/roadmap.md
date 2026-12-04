@@ -563,3 +563,13 @@ Found while building:
 **Needs from the product owner:** OBS installed (32.x is on the Mac today); the call apps and TikTok LIVE Studio signed in on the Mac.
 
 *2026-11-22, accepted on the device:* the product owner ran it live for 2 h 31 min over the cable at 1920×1200 ~60 fps, with OBS closed: 499,732 frames to the camera, 0 dropped, send time flat at ~0.38 ms. The camera stopped and restarted across four casts. The product owner reported "All checks passed". They judged that the rest wasn't needed for V1 and accepted it without those checks: 120 fps, a portrait cast, a quit mid-cast, OBS's own Start Virtual Camera, and the not-installed/not-set-up states on a real Mac. Details: [features/virtual-camera.md](../features/virtual-camera.md).
+
+## Feature 2026-12a — Audio-only cast: sound without a picture ⏳ implemented and unit-tested; not yet checked on the device (2026-12-05)
+
+*(Not a numbered phase. Decision record: [ADR-040](../decisions/ADR-040-a-cast-can-send-sound-without-a-picture.md), proposed until review; amends ADR-029 and extends ADR-024. Tracking: issue #216. Behavior and record: [features/audio-only-cast.md](../features/audio-only-cast.md).)*
+
+**Why:** the product owner asked for a DAC version (2026-12-05: "buatkan versi dac, jadi mobile hanya mengirim suara saja"): the phone sends only its sound, and the desktop is its sound card. They chose a mode inside the one app, on both links, on the capture path that exists.
+
+**Scope:** `audioOnly` is a profile value, and **Audio only** a sixth built-in profile. The cast is the ordinary one minus the picture: over Wi-Fi the phone creates the projection with no VirtualDisplay and negotiates the media pc with its audio track alone; over the cable `cast-start` says `video: false`. RECORD_AUDIO is required. The receiver reads the kind of cast from the offer or the `cast-start` — never from `session-info` — puts the deck ON AIR with **Audio only**, plays the sound without the video window (ADR-040 amending ADR-029), hides the window while the cast runs and disables **Open video**. The protocols gain optional fields only; no version changes.
+
+**Checked:** mobile JVM 475 (452 before), desktop `cargo test --lib` 136 (133 before), `window_state.test.mjs` 26 (20 before); `assembleDebug` and `cargo build --release` green. **Not checked:** everything on the device — the phone was in use, with a screen cast running, when this was built. The list is ADR-040's *Open checks*. The first one decides the design: that a projection with no VirtualDisplay stays up and captures audio on the TB321FU. If it does not, the fallback is a minimal display.

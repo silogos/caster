@@ -1,0 +1,61 @@
+# Audio-only cast (sound without a picture)
+
+The phone sends its sound — the apps' audio, and the mic if it is on — and no picture. The Mac is the phone's sound card. Decision: [ADR-040](../decisions/ADR-040-a-cast-can-send-sound-without-a-picture.md). Architecture: [audio.md](../architecture/audio.md) §Sound without a picture; protocols: [webrtc.md](../architecture/webrtc.md) (the `session-info` row and *An audio-only cast*), [usb-link.md](../architecture/usb-link.md) (`cast-start`). Design: page "Mobile · as shipped" of `designs/mobile-app.figcraft`, and desktop frame 27 of `designs/desktop-signal-deck.figcraft`.
+
+## What the user does
+
+1. On Home, pick **Audio only** in the profile list — or switch *Audio only* on in a profile of their own, in its Audio card. The row says `sound only · low latency`, and that Android will still ask to share the screen.
+2. Tap **Share audio**. Android asks for the microphone (once), then shows its screen-sharing dialog: the same one as for a screen cast. Nothing of the screen is captured.
+3. On the Mac the deck goes **ON AIR** and reads **Audio only**. The sound plays on what the Audio and Mic rows say (Speaker, or Caster Audio / Caster Mic). The video window is hidden and **Open video** is disabled: "This cast has no picture."
+4. **Stop sharing audio** on the phone, or Stop in its notification. The video window comes back as it was. A screen cast afterwards runs on whatever profile is picked since.
+
+Over the cable it is the same, with **Audio only** picked as the cable's profile.
+
+What a cast carries is a next-cast value: picking Audio only during a screen cast changes nothing until the next cast, and during an audio-only cast the profile list means the next cast.
+
+## How it works
+
+| Piece | Where | What it does |
+|---|---|---|
+| `QualityProfile.AUDIO_ONLY`, `ProfileValues.audioOnly`, `CastConfig.audioOnly` | phone, `config` | The built-in profile, last in the list: Low latency; its picture values are Balanced's and are never used. The user's own profiles carry the value too. `CastSettingsCodec` v10 stores it; a document from before reads it as off. |
+| `MediaCastSession` | phone, `webrtc` | Creates the `MediaProjection` itself: no EGL context, capturer, video track or encoder. `preOpenCapture()` still runs before WebRTC opens its record. The offer has an audio section and no video section. `changeQuality` returns at once. |
+| `Payloads.sessionInfo`, `SignalingClient.sendSessionInfo` | phone, `signaling` | `session-info` with `video: false` and no size. Display only: the receiver acts on nothing in it. |
+| `CastService` | phone, `service` | No live-quality coordinator and no `DesktopControls`; live-quality requests are ignored. The notification and the waiting states use the audio words. |
+| `nextShareStep`, `rememberShareScreenFlow` | phone, `ui/home` | RECORD_AUDIO is asked once, before the consent. Refused: no cast, and a card on Home says why. |
+| `HomeScreen`, `ConnectionCard`, `QualityConsoleCard`, `ProfileEditScreen`, `AddProfileSheet` | phone, `ui` | **Share audio** / **Stop sharing audio**; the STATUS readout `audio only`; the encoder and adaptive rows and the virtual-camera card are hidden while it casts. In the editor the Audio card's *Audio only* switch hides the Picture, Behaviour and Encoder cards; their values stay saved. |
+| `UsbCastStart`, `UsbCastService` | phone, `usb` | `cast-start` with `video: false`; no `UsbScreen` and no encoder. |
+| `webrtc::offer_has_video`, `MediaAnswerer` | receiver | A media offer with no `m=video` line is an audio-only cast, announced when the pc connects — and taken back when it disconnects, fails or closes. |
+| `usb_protocol::cast_is_audio_only`, `cast_start_info`, `UsbMedia` | receiver | Reads `cast-start`; no decoder, renderer or frame loop. |
+| `video::announce_audio_only`, `audio::sound_plays` | receiver | ON AIR; the sound rule's audio-only input; the video window hidden without saving, and shown again when the cast ends. |
+| `window_state.js` | receiver | `audioOnly` in the state: the card's line, the readout, the video button, the sound line and the camera row. |
+
+## Limits
+
+All from ADR-040:
+
+- **Apps that opt out of audio capture are silent** (Spotify, YouTube, Netflix, most games), as in every cast. The Home card keeps its line.
+- **Android still asks to share the screen**, and shows its sharing indicator: there is no audio-only consent.
+- **Locking the phone ends the cast**, as it ends any cast on this device.
+- **Latency is the game audio's:** 254 ms with Low latency, 321 ms with Standard (ADR-033). A sound card would be expected to be quicker.
+- **An older receiver** plays the cast only while its video window is open, and shows STANDBY. Both apps ship together.
+- **No live switch** between picture and sound during a cast.
+- **Over Wi-Fi the Mac's display stays awake** during the cast, as in any cast: the receiver's stay-awake assertion follows the media pc, picture or not.
+
+## Verification
+
+**Automated (2026-12-05), all green:**
+
+- Mobile `testDebugUnitTest`: **475 tests, 0 failures, 2 skipped** (452 before). New or extended: `CastSettingsCodecTest` (v10 round trip, a v9 document reading `audioOnly` as off, an unknown v11 refused), `QualityProfileTest` and `CableProfileTest`, `CastUiStateTest`, `EnvelopeCodecTest` (`session-info` with `video: false`), `UsbCastStartTest`, `ShareConsentTest` (a refused RECORD_AUDIO starts no cast), `HomeContentUiTest`, `QualityConsoleCardUiTest`, `ProfileScreensUiTest`.
+- Receiver `cargo test --lib`: **136 passed** (133 before) — the sound rule with nothing showing the cast, `offer_has_video`, `parse_session_info` with `video: false`, the tray's line, `cast-start` with and without a picture.
+- Receiver deck `node --test ui/window_state.test.mjs`: **26 passed** (20 before) — an audio-only cast on Wi-Fi and on the cable, the cast after it, a drop mid-cast, the camera row.
+- `:app:assembleDebug` and `cargo build --release`.
+
+**On the device (TB321FU → M1 Pro): not checked yet.** The phone was in use, with a screen cast running, when this was built; the checks below are ADR-040's *Open checks* and wait for a free phone. The one that decides the design is the first: nothing has yet shown that a projection with no VirtualDisplay stays up and captures audio on this device.
+
+1. Wi-Fi: Audio only plays on the Mac with the video window hidden; the answered offer has no `m=video`; `dc:` chunks flow; `dumpsys display` shows no Caster display.
+2. An opted-out app is silent and the card says so; sound returns with an app that allows capture.
+3. RECORD_AUDIO refused: no cast, and the card on Home.
+4. The projection revoked from the status chip: "The audio cast was stopped."
+5. An ICE restart (`adb shell am broadcast -n io.github.silogos.caster/.debug.DebugIceRestartReceiver`): the audio carries on.
+6. Cable: Audio only plays; unplugged and replugged within the window carries on; Stop.
+7. A screen cast before and after is unchanged.

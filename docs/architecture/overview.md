@@ -21,6 +21,8 @@ Desktop:  open app → QR code shown → waiting
 Mobile:   open app → scan QR → connected → [Start Cast] → play
 ```
 
+A profile can also send **sound with no picture** (Audio only, [ADR-040](../decisions/ADR-040-a-cast-can-send-sound-without-a-picture.md)): the same cast minus the screen, so the desktop works as the phone's sound card. It is the phone's choice, like every cast setting; the receiver learns it from the cast itself.
+
 ## Core principles
 
 1. **Mobile controls. Desktop receives.** The Android app owns every cast decision. The desktop is a receiver plus environment controls only.
