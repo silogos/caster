@@ -39,7 +39,7 @@ All from ADR-040:
 - **Latency is the game audio's:** 254 ms with Low latency, 321 ms with Standard (ADR-033). A sound card would be expected to be quicker.
 - **An older receiver** plays the cast only while its video window is open, and shows STANDBY. Both apps ship together.
 - **No live switch** between picture and sound during a cast.
-- **Over Wi-Fi the Mac's display stays awake** during the cast, as in any cast: the receiver's stay-awake assertion follows the media pc, picture or not.
+- **Over Wi-Fi the Mac's display stays awake** during the cast, as in any cast: the receiver's stay-awake assertion follows the media pc, picture or not. The cable link holds none.
 
 ## Verification
 
@@ -62,8 +62,8 @@ All from ADR-040:
 *Over Wi-Fi: started by the product owner four minutes later — Terminate on the deck, Wireless mode, the phone back by its saved session.*
 
 - **The receiver read the offer.** `the media offer is an audio-only cast: no video section`; *audio-only cast on air* when the pc connected; the `game-audio` channel opened, its first PCM chunk fed the engine, and the engine chose the DataChannel. No decoder, and no warning in the receiver's log.
-- **Sound arrived, not silence.** The receiver's level lines show it: the DataChannel's first second was digital silence, and from the next one on the Opus track of the same capture carried about −18 dBFS RMS at the median, with a stereo image in its first seconds. The engine played the DataChannel's PCM: 8.4 million frames in 175 s, 401 ms of them underrun silence.
-- **A known limit, seen:** `display kept awake for the cast` — the Mac's display stays awake over Wi-Fi, picture or not.
+- **Sound arrived, not silence.** The receiver's level lines show it: the DataChannel's first second was digital silence, and from the next one on the Opus track of the same capture carried about −18 dBFS RMS at the median, with a stereo image in its first seconds. The sound lasted 29 minutes (one second of silence inside them); the cast stayed up through the silence after it. In 36 minutes the engine played 104 million frames of the DataChannel's PCM, 3.6 s of them underrun silence.
+- **A known limit, seen:** `display kept awake for the cast` — the receiver held `PreventUserIdleDisplaySleep` for the whole of the cast. The Mac's display stays awake over Wi-Fi, picture or not; the cable holds no such assertion.
 - **Not read:** the phone's `dumpsys display` during this cast. The cable was out, so `adb` could not reach the phone; a projection with no display is checked on the cable only.
 
 **Not checked yet.** The rest of ADR-040's *Open checks*:
