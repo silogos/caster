@@ -53,13 +53,13 @@ So an offer with audio and no video was already accepted on the Mac, and its sou
 
 ## Open checks
 
-*First results, 2026-12-05: TB321FU (Android 16) → M1 Pro, debug build 0.3.0 on both sides, over the cable. Read through `adb` and the receiver's log while the phone was in use. The rest waits for a free phone, and for hands on the cable, the lock screen and the QR scan.*
+*First results, 2026-12-05: TB321FU (Android 16) → M1 Pro, debug build 0.3.0 on both sides — 37 minutes over the cable, then a cast over Wi-Fi, both started by the product owner. Read through `adb` and the receiver's log. Nobody has reported what was heard; the rest waits for hands on the cable and the lock screen.*
 
 - [x] A projection with no VirtualDisplay **stays up** on the TB321FU (Android 16): over the cable, for 37 minutes, until the phone stopped it. `dumpsys media_projection` held one Caster projection of `TYPE_SCREEN_CAPTURE`; `dumpsys display` showed one display device and no `VirtualDisplayDevice` at 13 s, 37 s and 36 min; `UsbCastService` was the foreground service at 35 min. The receiver logged the `cast-start` as audio-only, *audio-only cast on air* and the first game-audio chunk feeding the engine, and no decoder. The fallback of decision 3 is not needed for this.
-- [ ] **Sound is heard** from an app that allows capture, on the cable and on Wi-Fi. Not yet: the phone stayed on YouTube, which opts out, and neither app logs levels. The link's steady 1.5–1.6 Mbit/s is the rate of raw PCM16 stereo at 48 kHz, silence and sound alike: it shows the stream ran, not what it carried.
-- [ ] Wi-Fi: Audio only plays on the Mac with the video window closed; no `m=video` in the answered offer. The projection without a display is checked on the cable only.
+- [x] Wi-Fi: **the receiver takes the offer for what it is, and sound reaches the output.** *The media offer is an audio-only cast: no video section*; *audio-only cast on air* when the pc connected; the `game-audio` channel opened and its PCM fed the engine, which chose the DataChannel. The level lines show what arrived: digital silence for the first second, then sound — the Opus track of the same capture at about −18 dBFS RMS at the median, a stereo image in its first seconds. No warning in the receiver's log while it ran. `Display kept awake for the cast`: the known limit. Not read: the phone's `dumpsys display` during this cast, because the cable was out and `adb` could not reach it. The projection without a display is checked on the cable only.
 - [x] Cable: **Stop** ends the cast. Stopped from the phone at minute 37: the receiver logged *cast stopped by the phone* and *audio-only cast ended*, and the phone released its projection. The window that comes back was not tried: it was closed before the cast.
-- [ ] Cable: heard; unplug and replug within the window carries on.
+- [ ] **Heard.** What came out of the Mac is the product owner's to say, on both links. The cable path logs no level: its 37 minutes show that the stream ran, not what it carried. The phone was on YouTube, which opts out, for most of them.
+- [ ] Cable: unplug and replug within the window carries on.
 - [ ] A denied RECORD_AUDIO starts no cast and shows the message.
 - [ ] A revoked projection ends the cast with the audio message.
 - [ ] An ICE restart keeps the audio running.

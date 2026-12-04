@@ -50,19 +50,27 @@ All from ADR-040:
 - Receiver deck `node --test ui/window_state.test.mjs`: **26 passed** (20 before) — an audio-only cast on Wi-Fi and on the cable, the cast after it, a drop mid-cast, the camera row.
 - `:app:assembleDebug` and `cargo build --release`.
 
-**On the device (TB321FU, Android 16 → M1 Pro; debug 0.3.0 on both; 2026-12-05): partly, over the cable.** With the new builds installed, the product owner started an audio-only cast by cable and stopped it from the phone 37 minutes later. Read through `adb` and the receiver's log, without driving a phone that was in use:
+**On the device (TB321FU, Android 16 → M1 Pro; debug 0.3.0 on both; 2026-12-05): the cable and Wi-Fi, both casts run by the product owner.** Read through `adb` and the receiver's log, without driving the phone. What came out of the Mac is theirs to say: nothing here is a report from an ear.
+
+*Over the cable: 37 minutes, stopped from the phone.*
 
 - **The projection stays up with no display.** `dumpsys media_projection` held one Caster projection (`TYPE_SCREEN_CAPTURE`); `dumpsys display` showed `Display Devices: size=1` and no `VirtualDisplayDevice`, at 13 s, 37 s and 36 min. ADR-040's fallback display is not needed for this.
-- **The receiver took the cast for what it is.** `audio-only cast starts over USB (ADR-040): audio "pcm16-48k-stereo", mic false`, *audio-only cast on air*, `first game-audio chunk (1920 bytes) — feeding the engine`, `audio output: External Headphones (48000 Hz, 2 ch)`; no decoder or renderer line. The link carried 1.5–1.6 Mbit/s from the first full sample on: the rate of raw PCM16 stereo at 48 kHz, the same for silence and sound.
+- **The receiver took the cast for what it is.** `audio-only cast starts over USB (ADR-040): audio "pcm16-48k-stereo", mic false`, *audio-only cast on air*, `first game-audio chunk (1920 bytes) — feeding the engine`, `audio output: External Headphones (48000 Hz, 2 ch)`; no decoder or renderer line. The link carried 1.5–1.6 Mbit/s from the first full sample on: the rate of raw PCM16 stereo at 48 kHz, the same for silence and sound. The cable logs no level, so these minutes show that the stream ran, not what it carried.
 - **The phone kept its side.** `UsbCastService` in the foreground at 35 min, with the notification *Casting to the Mac · Your audio is being shared with the desktop.*, and `game audio Active` in its link line. No warning from the app in the log the phone still held, which reaches back seconds on this device.
 - **Stop ends it.** The receiver logged `cast stopped by the phone` and *audio-only cast ended*; the phone released its projection (`dumpsys media_projection` shows none) and still has one display device. The video window coming back was not tried: it was closed before the cast.
 
-**Not heard yet, and not checked yet.** The phone stayed on YouTube, which opts out, so nothing shows that sound came out of the Mac. The rest of ADR-040's *Open checks*:
+*Over Wi-Fi: started by the product owner four minutes later — Terminate on the deck, Wireless mode, the phone back by its saved session.*
 
-1. Sound from an app that allows capture, on the cable and on Wi-Fi.
-2. Wi-Fi: Audio only plays on the Mac with the video window hidden; the answered offer has no `m=video`; `dc:` chunks flow; `dumpsys display` shows no Caster display.
-3. RECORD_AUDIO refused: no cast, and the card on Home.
-4. The projection revoked from the status chip: "The audio cast was stopped."
-5. An ICE restart (`adb shell am broadcast -n io.github.silogos.caster/.debug.DebugIceRestartReceiver`): the audio carries on.
-6. Cable: unplugged and replugged within the window carries on.
-7. A screen cast before and after is unchanged.
+- **The receiver read the offer.** `the media offer is an audio-only cast: no video section`; *audio-only cast on air* when the pc connected; the `game-audio` channel opened, its first PCM chunk fed the engine, and the engine chose the DataChannel. No decoder, and no warning in the receiver's log.
+- **Sound arrived, not silence.** The receiver's level lines show it: the DataChannel's first second was digital silence, and from the next one on the Opus track of the same capture carried about −18 dBFS RMS at the median, with a stereo image in its first seconds. The engine played the DataChannel's PCM: 8.4 million frames in 175 s, 401 ms of them underrun silence.
+- **A known limit, seen:** `display kept awake for the cast` — the Mac's display stays awake over Wi-Fi, picture or not.
+- **Not read:** the phone's `dumpsys display` during this cast. The cable was out, so `adb` could not reach the phone; a projection with no display is checked on the cable only.
+
+**Not checked yet.** The rest of ADR-040's *Open checks*:
+
+1. Heard on both links, from an app that allows capture — and what the Mac's volume and *Plays on* rows did with it.
+2. RECORD_AUDIO refused: no cast, and the card on Home.
+3. The projection revoked from the status chip: "The audio cast was stopped."
+4. An ICE restart (`adb shell am broadcast -n io.github.silogos.caster/.debug.DebugIceRestartReceiver`): the audio carries on.
+5. Cable: unplugged and replugged within the window carries on.
+6. A screen cast before and after is unchanged.
