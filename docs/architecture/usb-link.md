@@ -1,6 +1,6 @@
 # USB link protocol (v2)
 
-The wire format of a USB cast ([ADR-034](../decisions/ADR-034-usb-cast-over-aoa.md)): one duplex byte stream over the Android Open Accessory bulk endpoints, carrying length-prefixed frames. **Versioned:** any change to a field below bumps `LINK_VERSION`, and this document changes first.
+The wire format of a USB cast ([ADR-034](../decisions/ADR-034-usb-cast-over-aoa.md)): one duplex byte stream over the Android Open Accessory bulk endpoints, carrying length-prefixed frames. **Versioned:** any change to a field below bumps `LINK_VERSION`, and this document changes first. One kind of change does not: an **optional field** that is absent on older peers and means the old behaviour when it is missing ([ADR-040](../decisions/ADR-040-a-cast-can-send-sound-without-a-picture.md), the rule `pairing.md` already has). `cast-start`'s `video` is the first.
 
 **v2 (2026-11-18, [ADR-037](../decisions/ADR-037-the-link-is-chosen-first.md)):** the cable makes its own trust. v1 authenticated with the trust key of a Wi-Fi pairing (ADR-006), so a phone that never scanned the QR could not use the cable. v2 adds **enrolment**: on the first plug-in the phone and the Mac make a cable key by ECDH, the Mac asks its user once to Allow the phone, and every later plug-in authenticates with that key. Frames, media kinds, `cast-start`/`mic`/`cast-stop` are unchanged; `bye` gains a `reason`; `error` gains two codes. v1 and v2 peers refuse each other (§Version mismatch).
 
@@ -70,6 +70,7 @@ Desktop                                         Phone
   │ ── auth-ok {mac} ─────────────────────────────▶ │  mac = HMAC(cableKey, desktopId ‖ phone n)
   │      or error {code}                            │
   │ ◀── cast-start {w, h, fps, audio, mic} ──────── │  user pressed Share; frames follow
+  │        or {video: false, audio, mic} ────────── │  an audio-only cast: sound frames only
   │ ◀── frames (video, game-audio, mic-audio) … ── │
   │ ◀── mic {on} ────────────────────────────────── │  the mic switched mid-cast
   │ ◀── cast-stop {} ────────────────────────────── │  user stopped; the link stays up
@@ -113,8 +114,9 @@ Desktop                                         Phone
   - `busy`: the receiver is paired with another phone (ADR-037 §6). The phone shows "The computer is paired with another phone."
 - **cast-start** (phone → desktop):
   - `w`, `h`, `fps` (the encoder's actual configuration), `audio` (`"pcm16-48k-stereo"` or `null` when game audio is off), and `mic` (whether the mic starts on);
-  - display-only on the desktop, like `session-info`.
-  - Sent again on a **new link** when a cable cast outlives its link ([ADR-036](../decisions/ADR-036-a-cast-survives-a-five-minute-drop.md)): unplugged and back within five minutes, the phone authenticates as usual and starts the same cast with a fresh `cast-start`, codec config and keyframe. No field changes; the receiver builds its decoder per `cast-start` as for any cast.
+  - `video` (optional, [ADR-040](../decisions/ADR-040-a-cast-can-send-sound-without-a-picture.md)): `false` for an **audio-only cast**. Then `w`, `h` and `fps` are omitted, no video frame follows, and the receiver plays the sound without waiting for a picture. Absent means a picture cast, which is every phone before it.
+  - The receiver reads only `video` from it, to know what kind of cast this is. The rest is display-only, like `session-info`.
+  - Sent again on a **new link** when a cable cast outlives its link ([ADR-036](../decisions/ADR-036-a-cast-survives-a-five-minute-drop.md)): unplugged and back within five minutes, the phone authenticates as usual and starts the same cast with a fresh `cast-start`, codec config and keyframe. No field changes; the receiver builds its decoder per `cast-start` as for any cast. An audio-only cast resumes the same way, without the codec config and keyframe.
 - **mic** (phone → desktop): `on`. The mic was switched on or off mid-cast, so the desktop starts the mic track fresh and updates its MIC chip.
 - **cast-stop** (phone → desktop): the picture ends and the desktop shows NO INPUT. The link and its authentication stay, so the next Share needs no handshake.
 - **bye** (either way): the sender is closing the link (app exit, receiver quit). `reason` is optional; the reserved value `"forget"` also ends the cable trust (§Cable trust), as Wi-Fi's `bye forget` does. Any other value, or none, keeps it.
