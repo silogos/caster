@@ -2,6 +2,8 @@
 
 `designs/mobile-app.figcraft` is the mobile app **as it ships** (the amber broadcast console), measured from the real Compose UI rather than redrawn, and built the way a designer builds in Figma: **nested auto-layout frames**, not absolutely placed layers. Regenerate it after a UI change, so the design and the app never drift apart.
 
+**The design file changes first.** A change to what the user sees is drawn here as a design page — screens, Android's own dialogs where they sit in the flow, the phone ↔ Mac flow, decisions and open questions — and reviewed by the product owner *before* the code is written. The code follows the page, and the "as shipped" page is re-measured from the built app afterwards.
+
 **Compose → auto layout:**
 
 | Compose | FigCraft |
@@ -118,9 +120,25 @@ python3 -I tools/design/build_desktop_caster_install.py designs/desktop-signal-d
 python3 -I tools/design/build_desktop_obs_camera.py designs/desktop-signal-deck.figcraft   # 25–26 (needs 21)
 ```
 
-## A cast with sound and no picture
+## A cast with sound and no picture (ADR-040)
 
-`build_desktop_audio_only.py` draws the receiver's deck for an audio-only cast ([ADR-040](../../docs/decisions/ADR-040-a-cast-can-send-sound-without-a-picture.md)), as frames **27–28** of `designs/desktop-signal-deck.figcraft`, copied from frame 21 (cable, on air) and changed only where the cast has no picture: the card's line says **Audio only** instead of a size, the STATUS readout says `Audio only · USB` (27, cable) or `Audio only` (28, Wi-Fi), **Open video** is disabled at 45 % with the hint "This cast has no picture.", and the sound line says "Playing on this computer." ON AIR, the clock and the AUDIO chip are as in any cast. The video window is not drawn: the receiver hides it while such a cast runs and shows it again afterwards. Absolute layers, like frames 07–26, so `check_auto_layout.py` does not apply. Render: `designs/preview/desktop-27-28-audio-only.png`.
+Two pages for [ADR-040](../../docs/decisions/ADR-040-a-cast-can-send-sound-without-a-picture.md). **They were drawn after the code**, which is against the rule above: the product owner had to remind for them on 2026-12-05. They are now the design the code is checked against; whatever a review changes in them, the code follows.
+
+`build_audio_only_spec.py` writes the page **"Mobile design v9 · Audio only — sound with no picture (ADR-040)"** into `designs/mobile-app.figcraft`, in the same DSL and auto layout as the pages before it:
+
+- **A · Wi-Fi:** A1 Home with **Audio only** picked (last in the list, no pressure tag, its intent line says Android will still ask to share the screen) and **Share audio**; A2 Android's microphone question and A3 its screen-sharing consent; A4 ON AIR with **Stop sharing audio**, the STATUS readout `audio only`, no encoder or adaptive row, and the foot "For the next cast. This cast sends audio only."
+- **B · The cable:** the same Home with the CABLE tag on **Audio only**, on air, and the Mac's deck in line.
+- **C · When it cannot start or carry on:** audio access refused (a card above the connection card), "The audio cast was stopped.", the five-minute wait (ADR-036), the notification's audio words, and the profile editor with **Audio only** switched on.
+- **FLOW:** what happens on each side, step by step, naming the screen and the desktop frame. **DECISIONS** and **OPEN** follow it; the first open item is the device check that decides the design.
+
+```bash
+python3 -I tools/design/build_audio_only_spec.py /tmp/audio-only.figcraft --into designs/mobile-app.figcraft
+python3 -I tools/design/check_auto_layout.py designs/mobile-app.figcraft --page 7
+```
+
+Renders: `designs/preview/mobile-audio-only.png` (A and B), `mobile-audio-only-limits.png` (C), `mobile-audio-only-flow.png`, `mobile-audio-only-notes.png`.
+
+`build_desktop_audio_only.py` draws the receiver's side as frames **27–28** of `designs/desktop-signal-deck.figcraft`, copied from frame 21 (cable, on air) and changed only where the cast has no picture: the card's line says **Audio only** instead of a size, the STATUS readout says `Audio only · USB` (27, cable) or `Audio only` (28, Wi-Fi), **Open video** is disabled at 45 % with the hint "This cast has no picture.", and the sound line says "Playing on this computer." ON AIR, the clock and the AUDIO chip are as in any cast. The video window is not drawn: the receiver hides it while such a cast runs and shows it again afterwards. Absolute layers, like frames 07–26, so `check_auto_layout.py` does not apply. Render: `designs/preview/desktop-27-28-audio-only.png`.
 
 ```bash
 python3 -I tools/design/build_desktop_audio_only.py designs/desktop-signal-deck.figcraft   # 27–28 (needs 21)

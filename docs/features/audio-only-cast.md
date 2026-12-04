@@ -1,6 +1,6 @@
 # Audio-only cast (sound without a picture)
 
-The phone sends its sound — the apps' audio, and the mic if it is on — and no picture. The Mac is the phone's sound card. Decision: [ADR-040](../decisions/ADR-040-a-cast-can-send-sound-without-a-picture.md). Architecture: [audio.md](../architecture/audio.md) §Sound without a picture; protocols: [webrtc.md](../architecture/webrtc.md) (the `session-info` row and *An audio-only cast*), [usb-link.md](../architecture/usb-link.md) (`cast-start`). Design: page "Mobile · as shipped" of `designs/mobile-app.figcraft`, and desktop frames 27–28 of `designs/desktop-signal-deck.figcraft`. Tracking: issue #216, PR #217.
+The phone sends its sound — the apps' audio, and the mic if it is on — and no picture. The Mac is the phone's sound card. Decision: [ADR-040](../decisions/ADR-040-a-cast-can-send-sound-without-a-picture.md). Architecture: [audio.md](../architecture/audio.md) §Sound without a picture; protocols: [webrtc.md](../architecture/webrtc.md) (the `session-info` row and *An audio-only cast*), [usb-link.md](../architecture/usb-link.md) (`cast-start`). Design: page "Mobile · as shipped" of `designs/mobile-app.figcraft`, page "Mobile design v9 · Audio only" and desktop frames 27–28 of `designs/desktop-signal-deck.figcraft` ([tools/design/README.md](../../tools/design/README.md)). Tracking: issue #216, PR #217.
 
 ## What the user does
 
