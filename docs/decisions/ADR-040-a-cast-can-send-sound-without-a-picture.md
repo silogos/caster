@@ -53,9 +53,12 @@ So an offer with audio and no video was already accepted on the Mac, and its sou
 
 ## Open checks
 
-- [ ] A projection with no VirtualDisplay stays up and captures audio on the TB321FU (Android 16).
-- [ ] Wi-Fi: Audio only plays on the Mac with the video window closed; no `m=video` in the answered offer.
-- [ ] Cable: Audio only plays; unplug and replug within the window carries on.
+*First results, 2026-12-05: TB321FU (Android 16) → M1 Pro, debug build 0.3.0 on both sides, over the cable. Read through `adb` and the receiver's log while the phone was in use. The rest waits for a free phone, and for hands on the cable, the lock screen and the QR scan.*
+
+- [x] A projection with no VirtualDisplay **stays up** on the TB321FU (Android 16): over the cable, for 36 minutes. `dumpsys media_projection` held one Caster projection of `TYPE_SCREEN_CAPTURE`; `dumpsys display` showed one display device and no `VirtualDisplayDevice` at 13 s, 37 s and 36 min; `UsbCastService` was the foreground service at 35 min. The receiver logged the `cast-start` as audio-only, *audio-only cast on air* and the first game-audio chunk feeding the engine, and no decoder. The fallback of decision 3 is not needed for this.
+- [ ] **Sound is heard** from an app that allows capture, on the cable and on Wi-Fi. Not yet: the phone stayed on YouTube, which opts out, and neither app logs levels. The link's steady 1.5–1.6 Mbit/s is the rate of raw PCM16 stereo at 48 kHz, silence and sound alike: it shows the stream ran, not what it carried.
+- [ ] Wi-Fi: Audio only plays on the Mac with the video window closed; no `m=video` in the answered offer. The projection without a display is checked on the cable only.
+- [ ] Cable: heard; unplug and replug within the window carries on; Stop ends the cast and the receiver shows the window again.
 - [ ] A denied RECORD_AUDIO starts no cast and shows the message.
 - [ ] A revoked projection ends the cast with the audio message.
 - [ ] An ICE restart keeps the audio running.

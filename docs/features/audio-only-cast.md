@@ -50,12 +50,18 @@ All from ADR-040:
 - Receiver deck `node --test ui/window_state.test.mjs`: **26 passed** (20 before) — an audio-only cast on Wi-Fi and on the cable, the cast after it, a drop mid-cast, the camera row.
 - `:app:assembleDebug` and `cargo build --release`.
 
-**On the device (TB321FU → M1 Pro): not checked yet.** The phone was in use, with a screen cast running, when this was built; the checks below are ADR-040's *Open checks* and wait for a free phone. The one that decides the design is the first: nothing has yet shown that a projection with no VirtualDisplay stays up and captures audio on this device.
+**On the device (TB321FU, Android 16 → M1 Pro; debug 0.3.0 on both; 2026-12-05): partly, over the cable.** With the new builds installed, the product owner started an audio-only cast by cable. It ran for 36 minutes with no event in either log. Read through `adb` and the receiver's log, without driving a phone that was in use:
 
-1. Wi-Fi: Audio only plays on the Mac with the video window hidden; the answered offer has no `m=video`; `dc:` chunks flow; `dumpsys display` shows no Caster display.
-2. An opted-out app is silent and the card says so; sound returns with an app that allows capture.
+- **The projection stays up with no display.** `dumpsys media_projection` held one Caster projection (`TYPE_SCREEN_CAPTURE`); `dumpsys display` showed `Display Devices: size=1` and no `VirtualDisplayDevice`, at 13 s, 37 s and 36 min. ADR-040's fallback display is not needed for this.
+- **The receiver took the cast for what it is.** `audio-only cast starts over USB (ADR-040): audio "pcm16-48k-stereo", mic false`, *audio-only cast on air*, `first game-audio chunk (1920 bytes) — feeding the engine`, `audio output: External Headphones (48000 Hz, 2 ch)`; no decoder or renderer line. The link carried 1.5–1.6 Mbit/s from the first full sample on: the rate of raw PCM16 stereo at 48 kHz, the same for silence and sound.
+- **The phone kept its side.** `UsbCastService` in the foreground at 35 min, with the notification *Casting to the Mac · Your audio is being shared with the desktop.*, and `game audio Active` in its link line. No warning from the app in the log the phone still held, which reaches back seconds on this device.
+
+**Not heard yet, and not checked yet.** The phone stayed on YouTube, which opts out, so nothing shows that sound came out of the Mac. The rest of ADR-040's *Open checks*:
+
+1. Sound from an app that allows capture, on the cable and on Wi-Fi.
+2. Wi-Fi: Audio only plays on the Mac with the video window hidden; the answered offer has no `m=video`; `dc:` chunks flow; `dumpsys display` shows no Caster display.
 3. RECORD_AUDIO refused: no cast, and the card on Home.
 4. The projection revoked from the status chip: "The audio cast was stopped."
 5. An ICE restart (`adb shell am broadcast -n io.github.silogos.caster/.debug.DebugIceRestartReceiver`): the audio carries on.
-6. Cable: Audio only plays; unplugged and replugged within the window carries on; Stop.
+6. Cable: unplugged and replugged within the window carries on; Stop ends the cast and the window comes back.
 7. A screen cast before and after is unchanged.
