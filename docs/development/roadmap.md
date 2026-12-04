@@ -564,9 +564,9 @@ Found while building:
 
 *2026-11-22, accepted on the device:* the product owner ran it live for 2 h 31 min over the cable at 1920×1200 ~60 fps, with OBS closed: 499,732 frames to the camera, 0 dropped, send time flat at ~0.38 ms. The camera stopped and restarted across four casts. The product owner reported "All checks passed". They judged that the rest wasn't needed for V1 and accepted it without those checks: 120 fps, a portrait cast, a quit mid-cast, OBS's own Start Virtual Camera, and the not-installed/not-set-up states on a real Mac. Details: [features/virtual-camera.md](../features/virtual-camera.md).
 
-## Feature 2026-12a — Audio-only cast: sound without a picture ⏳ implemented and unit-tested; not yet checked on the device (2026-12-05)
+## Feature 2026-12a — Audio-only cast: sound without a picture ⏳ implemented and unit-tested (PR #217); not yet checked on the device (2026-12-05)
 
-*(Not a numbered phase. Decision record: [ADR-040](../decisions/ADR-040-a-cast-can-send-sound-without-a-picture.md), proposed until review; amends ADR-029 and extends ADR-024. Tracking: issue #216. Behavior and record: [features/audio-only-cast.md](../features/audio-only-cast.md).)*
+*(Not a numbered phase. Decision record: [ADR-040](../decisions/ADR-040-a-cast-can-send-sound-without-a-picture.md), proposed until review; amends ADR-029 and extends ADR-024. Tracking: issue #216, PR #217. Behavior and record: [features/audio-only-cast.md](../features/audio-only-cast.md).)*
 
 **Why:** the product owner asked for a DAC version (2026-12-05: "buatkan versi dac, jadi mobile hanya mengirim suara saja"): the phone sends only its sound, and the desktop is its sound card. They chose a mode inside the one app, on both links, on the capture path that exists.
 
