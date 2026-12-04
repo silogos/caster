@@ -1321,6 +1321,40 @@ pub(crate) fn announce_input(app: &tauri::AppHandle, live: bool) {
     }
 }
 
+/// Whether the video window was open when the audio-only cast went on air,
+/// and so is shown again when the cast ends.
+static WINDOW_BEFORE_AUDIO_ONLY: AtomicBool = AtomicBool::new(false);
+
+/// A cast with sound and no picture went on air or ended (ADR-040). The
+/// deck's ON AIR and the sound rule follow it. The picture's own state does
+/// not: [`LIVE`], the NO INPUT card, Syphon and the camera stay as between
+/// casts, because there is no picture. When such a cast starts, the video
+/// window closes — it would have nothing to show — and a window that was open
+/// comes back when the cast ends: the user's choice is not changed. No-op
+/// when the cast is already in that state.
+pub(crate) fn announce_audio_only(app: &tauri::AppHandle, on: bool) {
+    if on == crate::audio::audio_only() {
+        return;
+    }
+    // First, so the sound keeps playing while the window goes.
+    crate::audio::set_audio_only(on);
+    log::info!(target: "video", "{}", if on { "audio-only cast on air" } else { "audio-only cast ended" });
+    let _ = tauri::Emitter::emit(app, "cast:state", serde_json::json!({ "live": on, "audioOnly": on }));
+    if on {
+        let was_open = is_open();
+        WINDOW_BEFORE_AUDIO_ONLY.store(was_open, Ordering::Relaxed);
+        if was_open {
+            if let Err(e) = crate::set_video_window(app, false, false) {
+                log::warn!(target: "video", "video window not hidden for the audio-only cast: {e}");
+            }
+        }
+    } else if WINDOW_BEFORE_AUDIO_ONLY.swap(false, Ordering::Relaxed) {
+        if let Err(e) = crate::set_video_window(app, true, false) {
+            log::warn!(target: "video", "video window not shown again after the audio-only cast: {e}");
+        }
+    }
+}
+
 /// Keeps the video window's visibility fresh from the main thread, at most
 /// every [`crate::video::VISIBILITY_POLL_INTERVAL`] — called by every frame
 /// loop (Wi-Fi and USB).

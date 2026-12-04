@@ -143,6 +143,32 @@ pub fn bye(reason: Option<&str>) -> Value {
     }
 }
 
+/// Whether a `cast-start` begins an audio-only cast: `video: false`
+/// (ADR-040). The field is optional; absent means a picture cast, which is
+/// every phone before it.
+pub fn cast_is_audio_only(message: &Value) -> bool {
+    message["video"].as_bool() == Some(false)
+}
+
+/// The deck's session-info for a `cast-start` — the same shape as Wi-Fi's
+/// session-info. A picture cast states the encoder's configuration; an
+/// audio-only cast says `video: false` instead and states no size.
+pub fn cast_start_info(message: &Value) -> Value {
+    let mut info = json!({
+        "profile": "usb",
+        "gameAudio": !message["audio"].is_null(),
+        "mic": message["mic"].as_bool().unwrap_or(false),
+    });
+    if cast_is_audio_only(message) {
+        info["video"] = json!(false);
+    } else {
+        info["width"] = message["w"].clone();
+        info["height"] = message["h"].clone();
+        info["fps"] = message["fps"].clone();
+    }
+    info
+}
+
 /// One side's ephemeral key, made for one enrolment and discarded after it.
 pub struct Ephemeral(p256::SecretKey);
 
@@ -549,5 +575,19 @@ mod tests {
         h.drop_enrolment();
         assert_eq!(h.asking(), None);
         assert!(h.deny().is_none() && h.allow().is_none());
+    }
+
+    #[test]
+    fn cast_start_says_whether_the_cast_has_a_picture() {
+        let picture = json!({ "type": "cast-start", "w": 1920, "h": 1200, "fps": 120, "audio": "pcm16-48k-stereo", "mic": true });
+        assert!(!cast_is_audio_only(&picture));
+        assert_eq!(cast_start_info(&picture), json!({ "profile": "usb", "width": 1920, "height": 1200, "fps": 120, "gameAudio": true, "mic": true }));
+
+        let audio_only = json!({ "type": "cast-start", "video": false, "audio": null, "mic": true });
+        assert!(cast_is_audio_only(&audio_only));
+        assert_eq!(cast_start_info(&audio_only), json!({ "profile": "usb", "video": false, "gameAudio": false, "mic": true }));
+
+        assert!(!cast_is_audio_only(&json!({ "video": true })), "an explicit picture cast");
+        assert!(!cast_is_audio_only(&json!({})), "a phone from before the field");
     }
 }
