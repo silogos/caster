@@ -37,7 +37,7 @@
    ```
 
    This produces three pages (one measured, then one per `--spec`):
-   - **Mobile · as shipped:** twelve states. Row 1 is Home: standby, starting, on air, auto quality stepped down, fault, saved/offline, reconnect failed, and mic needs permission. Row 2 is Profile · Edit (one of the user's profiles, ADR-024) plus Scan: camera permission, pairing, and failed.
+   - **Mobile · as shipped:** fifteen states. Row 1 is Home: standby, starting, on air, auto quality stepped down, fault, saved/offline, reconnect failed, mic needs permission, and — since ADR-040 (2026-12-05) — **Audio only** picked (13: **Share audio**) and on air with it (14: **Stop sharing audio**, the readout `audio only`, no encoder or adaptive rows). Row 2 is Profile · Edit (one of the user's profiles, ADR-024), the same with **Audio only** switched on (15: the Audio card alone), and Scan: camera permission, pairing, and failed. Every Home state's profile list now ends with the **Audio only** built-in.
    - **Group F · UX & a11y:** the accessibility spec, copied in. It comes from `build_group_f_spec.py`, which writes `designs/mobile-ux-a11y.figcraft`. Its layers are auto layout too, placed by `autolayout.solve()`, so nothing is hand-placed; only the annotations (badges, 48dp outlines) are absolute.
    - **Mobile design v2 · custom profiles (draft, #165):** a proposal, not the shipped UI: the profile list on Home, editing and adding a profile, the row menu, and Home without an Advanced page (a profile holds every picture setting; “Under network pressure” and “Automatic quality” are drawn as one field). Its last frame lists the issue's open questions and what the draft assumes for each. It comes from `build_custom_profiles_spec.py` and lives only as a page of this file.
 
@@ -116,6 +116,14 @@ python3 -I tools/design/build_desktop_caster_install.py designs/desktop-signal-d
 
 ```bash
 python3 -I tools/design/build_desktop_obs_camera.py designs/desktop-signal-deck.figcraft   # 25–26 (needs 21)
+```
+
+## A cast with sound and no picture
+
+`build_desktop_audio_only.py` draws the receiver's deck for an audio-only cast ([ADR-040](../../docs/decisions/ADR-040-a-cast-can-send-sound-without-a-picture.md)), as frames **27–28** of `designs/desktop-signal-deck.figcraft`, copied from frame 21 (cable, on air) and changed only where the cast has no picture: the card's line says **Audio only** instead of a size, the STATUS readout says `Audio only · USB` (27, cable) or `Audio only` (28, Wi-Fi), **Open video** is disabled at 45 % with the hint "This cast has no picture.", and the sound line says "Playing on this computer." ON AIR, the clock and the AUDIO chip are as in any cast. The video window is not drawn: the receiver hides it while such a cast runs and shows it again afterwards. Absolute layers, like frames 07–26, so `check_auto_layout.py` does not apply. Render: `designs/preview/desktop-27-28-audio-only.png`.
+
+```bash
+python3 -I tools/design/build_desktop_audio_only.py designs/desktop-signal-deck.figcraft   # 27–28 (needs 21)
 ```
 
 ## The app icon
