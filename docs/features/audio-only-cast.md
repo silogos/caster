@@ -50,11 +50,12 @@ All from ADR-040:
 - Receiver deck `node --test ui/window_state.test.mjs`: **26 passed** (20 before) — an audio-only cast on Wi-Fi and on the cable, the cast after it, a drop mid-cast, the camera row.
 - `:app:assembleDebug` and `cargo build --release`.
 
-**On the device (TB321FU, Android 16 → M1 Pro; debug 0.3.0 on both; 2026-12-05): partly, over the cable.** With the new builds installed, the product owner started an audio-only cast by cable. It ran for 36 minutes with no event in either log. Read through `adb` and the receiver's log, without driving a phone that was in use:
+**On the device (TB321FU, Android 16 → M1 Pro; debug 0.3.0 on both; 2026-12-05): partly, over the cable.** With the new builds installed, the product owner started an audio-only cast by cable and stopped it from the phone 37 minutes later. Read through `adb` and the receiver's log, without driving a phone that was in use:
 
 - **The projection stays up with no display.** `dumpsys media_projection` held one Caster projection (`TYPE_SCREEN_CAPTURE`); `dumpsys display` showed `Display Devices: size=1` and no `VirtualDisplayDevice`, at 13 s, 37 s and 36 min. ADR-040's fallback display is not needed for this.
 - **The receiver took the cast for what it is.** `audio-only cast starts over USB (ADR-040): audio "pcm16-48k-stereo", mic false`, *audio-only cast on air*, `first game-audio chunk (1920 bytes) — feeding the engine`, `audio output: External Headphones (48000 Hz, 2 ch)`; no decoder or renderer line. The link carried 1.5–1.6 Mbit/s from the first full sample on: the rate of raw PCM16 stereo at 48 kHz, the same for silence and sound.
 - **The phone kept its side.** `UsbCastService` in the foreground at 35 min, with the notification *Casting to the Mac · Your audio is being shared with the desktop.*, and `game audio Active` in its link line. No warning from the app in the log the phone still held, which reaches back seconds on this device.
+- **Stop ends it.** The receiver logged `cast stopped by the phone` and *audio-only cast ended*; the phone released its projection (`dumpsys media_projection` shows none) and still has one display device. The video window coming back was not tried: it was closed before the cast.
 
 **Not heard yet, and not checked yet.** The phone stayed on YouTube, which opts out, so nothing shows that sound came out of the Mac. The rest of ADR-040's *Open checks*:
 
@@ -63,5 +64,5 @@ All from ADR-040:
 3. RECORD_AUDIO refused: no cast, and the card on Home.
 4. The projection revoked from the status chip: "The audio cast was stopped."
 5. An ICE restart (`adb shell am broadcast -n io.github.silogos.caster/.debug.DebugIceRestartReceiver`): the audio carries on.
-6. Cable: unplugged and replugged within the window carries on; Stop ends the cast and the window comes back.
+6. Cable: unplugged and replugged within the window carries on.
 7. A screen cast before and after is unchanged.
