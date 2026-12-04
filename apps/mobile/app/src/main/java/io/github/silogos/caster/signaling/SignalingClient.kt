@@ -263,8 +263,12 @@ class SignalingClient(
         sendEnvelope(Envelope.TYPE_ICE, Payloads.ice(pc, candidate))
     }
 
-    /** Display-only summary for the desktop status line (webrtc.md). */
-    fun sendSessionInfo(profile: String, width: Int, height: Int, fps: Int, gameAudio: Boolean, mic: Boolean) {
+    /**
+     * Display-only summary for the desktop status line (webrtc.md). An
+     * audio-only cast (ADR-040) sends no size: `width`, `height` and `fps`
+     * are null together, and the message says `video: false` instead.
+     */
+    fun sendSessionInfo(profile: String, width: Int?, height: Int?, fps: Int?, gameAudio: Boolean, mic: Boolean) {
         sendEnvelope(Envelope.TYPE_SESSION_INFO, Payloads.sessionInfo(profile, width, height, fps, gameAudio, mic))
     }
 

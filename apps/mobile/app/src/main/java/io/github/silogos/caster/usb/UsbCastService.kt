@@ -45,6 +45,10 @@ import org.json.JSONObject
  * mode of CastService: the Wi-Fi cast's WebRTC session, adaptive quality and
  * mic do not exist on this path (AGENTS.md: no CastManager).
  *
+ * An audio-only cast (ADR-040) is the same service without the screen and
+ * the encoder: [UsbCastStart] says `video: false`, and only audio frames
+ * follow.
+ *
  * Every end converges on [endCast]: the user's Stop (app or notification),
  * the projection revoked, the encoder failing, or the cable staying out for
  * the whole drop window. ADR-036: the cast outlives its link. When the cable
@@ -196,8 +200,7 @@ class UsbCastService : Service() {
         // the cable the profile's values hold for the whole cast (ADR-034),
         // across a drop too.
         val config = CastSettingsStore(this).load().toCableConfig()
-        val (physicalW, physicalH) = DisplaySize.physicalPx(this)
-        val (w, h) = CaptureSize.scaleTo(config.longEdgePx, physicalW, physicalH)
+        val audioOnly = config.audioOnly
         // The profile's encoder fps limit applies over the cable too: the lower of the two.
         val fps = config.encoderFpsLimit?.let { minOf(it, config.fps) } ?: config.fps
         val desktopId = UsbLink.trustedDesktopId
@@ -205,18 +208,28 @@ class UsbCastService : Service() {
             endCast("the cable link is not trusted")
             return
         }
-        val castScreen = try {
-            UsbScreen(mp, w, h, resources.displayMetrics.densityDpi)
-        } catch (e: RuntimeException) {
-            Log.e(TAG, "virtual display refused: ${e.message}")
-            endCast("no virtual display")
-            return
+        // A picture cast captures the screen into an encoder. An audio-only
+        // cast (ADR-040) needs neither: the projection above is all it takes.
+        val size: Pair<Int, Int>? = if (audioOnly) {
+            null
+        } else {
+            val (physicalW, physicalH) = DisplaySize.physicalPx(this)
+            CaptureSize.scaleTo(config.longEdgePx, physicalW, physicalH)
         }
-        screen = castScreen
+        if (size !== null) {
+            try {
+                screen = UsbScreen(mp, size.first, size.second, resources.displayMetrics.densityDpi)
+            } catch (e: RuntimeException) {
+                Log.e(TAG, "virtual display refused: ${e.message}")
+                endCast("no virtual display")
+                return
+            }
+        }
         drop = UsbCastDrop(desktopId)
         media = CableMedia(
-            width = w,
-            height = h,
+            audioOnly = audioOnly,
+            width = size?.first ?: 0,
+            height = size?.second ?: 0,
             fps = fps,
             bitrateBps = config.bitrateMaxBps,
             software = config.encoderImpl == io.github.silogos.caster.config.EncoderImplementation.SOFTWARE,
@@ -230,7 +243,9 @@ class UsbCastService : Service() {
         if (!startMedia()) return
         casting = true
         startedAtMillis = System.currentTimeMillis()
-        _castState.value = CastState.Casting(desktopName, startedAtMillis)
+        _castState.value = CastState.Casting(desktopName, startedAtMillis, audioOnly)
+        // The ongoing notification said "screen" before the profile was read.
+        if (audioOnly) notifications.notify(notifications.build(desktopName, textOverride = castNotificationText, stop = stopIntent(this)))
         // A drop's wait ends when the link is Ready again (same desktop) — ADR-036.
         linkWatch = CoroutineScope(SupervisorJob() + Dispatchers.Main).also { scope ->
             scope.launch { UsbLink.state.collect { if (it is UsbLink.State.Ready) onLinkReady() } }
@@ -240,8 +255,10 @@ class UsbCastService : Service() {
         main.postDelayed(::logStats, STATS_INTERVAL_MS)
     }
 
-    /** What every encoder of this cast is built from: the profile, read once at the start. */
+    /** What this link's media is built from: the profile, read once at the start. */
     private data class CableMedia(
+        /** ADR-040: sound and no picture. The size, rate and encoder values below are unused then. */
+        val audioOnly: Boolean,
         val width: Int,
         val height: Int,
         val fps: Int,
@@ -252,44 +269,57 @@ class UsbCastService : Service() {
         val profile: String,
     )
 
+    /** The ongoing notification's text: the screen cast's, or the audio-only cast's (ADR-040). */
+    private val castNotificationText: String?
+        get() = if (audioOnlyCast) getString(R.string.cast_notification_audio_text) else null
+
+    /** This cast sends sound and no picture (ADR-040). */
+    private val audioOnlyCast: Boolean get() = media?.audioOnly == true
+
     private fun waiting(): Boolean = drop?.waitingSinceMs != null
 
     /**
-     * Starts this link's media: an encoder on the cast's screen, `cast-start`,
-     * game audio and the mic as the user left them. Called at the start and
-     * on every resume. False (and the cast ended) when the encoder refuses.
+     * Starts this link's media: `cast-start`, then an encoder on the cast's
+     * screen (a picture cast only, ADR-040), game audio and the mic as the
+     * user left them. Called at the start and on every resume. False (and the
+     * cast ended) when the encoder refuses.
      */
     private fun startMedia(): Boolean {
         val m = media ?: return false
-        val castScreen = screen ?: return false
-        val enc = UsbVideoEncoder(
-            screen = castScreen,
-            width = m.width,
-            height = m.height,
-            fps = m.fps,
-            bitrateBps = m.bitrateBps,
-            software = m.software,
-            highProfile = m.highProfile,
-            onFrame = UsbLink::sendFramed,
-            onStopped = { reason -> main.post { onEncoderStopped(reason) } },
-        )
-        UsbLink.sendControl(
-            JSONObject()
-                .put("type", "cast-start")
-                .put("w", m.width)
-                .put("h", m.height)
-                .put("fps", m.fps)
-                .put("audio", if (m.gameAudio) "pcm16-48k-stereo" else JSONObject.NULL)
-                .put("mic", micWanted && micAllowed()),
-        )
-        try {
-            enc.start()
-        } catch (e: Exception) {
-            Log.e(TAG, "video encoder failed to start: ${e.message}")
-            endCast("video encoder failed")
-            return false
+        val enc = if (m.audioOnly) {
+            null
+        } else {
+            val castScreen = screen ?: return false
+            UsbVideoEncoder(
+                screen = castScreen,
+                width = m.width,
+                height = m.height,
+                fps = m.fps,
+                bitrateBps = m.bitrateBps,
+                software = m.software,
+                highProfile = m.highProfile,
+                onFrame = UsbLink::sendFramed,
+                onStopped = { reason -> main.post { onEncoderStopped(reason) } },
+            )
         }
-        encoder = enc
+        val micOn = micWanted && micAllowed()
+        UsbLink.sendControl(
+            if (m.audioOnly) {
+                UsbCastStart.audioOnly(gameAudio = m.gameAudio, mic = micOn).toJson()
+            } else {
+                UsbCastStart.picture(m.width, m.height, m.fps, gameAudio = m.gameAudio, mic = micOn).toJson()
+            },
+        )
+        if (enc !== null) {
+            try {
+                enc.start()
+            } catch (e: Exception) {
+                Log.e(TAG, "video encoder failed to start: ${e.message}")
+                endCast("video encoder failed")
+                return false
+            }
+            encoder = enc
+        }
         UsbLink.markCasting(true)
         if (m.gameAudio) {
             val capture = UsbGameAudioCapture(
@@ -305,7 +335,11 @@ class UsbCastService : Service() {
             _gameAudioState.value = GameAudioState.Off
         }
         if (micWanted) setMic(on = true, announce = false)
-        Log.i(TAG, "casting over USB to the desktop (profile ${m.profile}): ${m.width}x${m.height} @${m.fps} fps, ${m.bitrateBps / 1000} kbps, game audio ${m.gameAudio}")
+        if (m.audioOnly) {
+            Log.i(TAG, "casting audio only over USB to the desktop (profile ${m.profile}); game audio ${m.gameAudio}")
+        } else {
+            Log.i(TAG, "casting over USB to the desktop (profile ${m.profile}): ${m.width}x${m.height} @${m.fps} fps, ${m.bitrateBps / 1000} kbps, game audio ${m.gameAudio}")
+        }
         return true
     }
 
@@ -332,11 +366,11 @@ class UsbCastService : Service() {
         stopMedia()
         // The mic's state shows the user's choice while nothing records.
         _micState.value = if (micWanted) MicState.Active else MicState.Off
-        _castState.value = CastState.Interrupted(desktopName, CastLink.CABLE, decision.sinceMs, decision.endsAtMs, startedAtMillis)
+        _castState.value = CastState.Interrupted(desktopName, CastLink.CABLE, decision.sinceMs, decision.endsAtMs, startedAtMillis, audioOnlyCast)
         notifications.notify(
             notifications.build(
                 desktopName,
-                textOverride = getString(R.string.cast_waiting_cable_text),
+                textOverride = getString(if (audioOnlyCast) R.string.cast_waiting_cable_audio_text else R.string.cast_waiting_cable_text),
                 stop = stopIntent(this),
                 titleOverride = getString(R.string.cast_waiting_cable_title),
                 countdownTo = decision.endsAtMs,
@@ -352,10 +386,10 @@ class UsbCastService : Service() {
                 Log.i(TAG, "cable back — the cast carries on")
                 main.removeCallbacks(windowCheck)
                 if (!startMedia()) return
-                _castState.value = CastState.Casting(desktopName, startedAtMillis)
-                notifications.notify(notifications.build(desktopName, stop = stopIntent(this)))
+                _castState.value = CastState.Casting(desktopName, startedAtMillis, audioOnlyCast)
+                notifications.notify(notifications.build(desktopName, textOverride = castNotificationText, stop = stopIntent(this)))
             }
-            is UsbCastDrop.Decision.End -> endCast(decision.reason, failure = getString(R.string.usb_cast_timed_out))
+            is UsbCastDrop.Decision.End -> endCast(decision.reason, failure = timedOutMessage())
             else -> Unit
         }
     }
@@ -364,8 +398,12 @@ class UsbCastService : Service() {
 
     private fun checkWindow() {
         val decision = drop?.onTick(System.currentTimeMillis()) as? UsbCastDrop.Decision.End ?: return
-        endCast(decision.reason, failure = getString(R.string.usb_cast_timed_out))
+        endCast(decision.reason, failure = timedOutMessage())
     }
+
+    /** The drop window ran out (ADR-036): what the user shares again, the screen or the audio (ADR-040). */
+    private fun timedOutMessage(): String =
+        getString(if (audioOnlyCast) R.string.usb_cast_timed_out_audio else R.string.usb_cast_timed_out)
 
     private fun micAllowed(): Boolean =
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -411,7 +449,7 @@ class UsbCastService : Service() {
             ServiceCompat.startForeground(
                 this,
                 CastNotifications.NOTIFICATION_ID,
-                notifications.build(desktopName, stop = stopIntent(this)),
+                notifications.build(desktopName, textOverride = castNotificationText, stop = stopIntent(this)),
                 CastForegroundTypes.types(micOn, Build.VERSION.SDK_INT),
             )
         } catch (e: RuntimeException) {

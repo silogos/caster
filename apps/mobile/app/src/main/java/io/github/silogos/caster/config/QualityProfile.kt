@@ -20,7 +20,8 @@ package io.github.silogos.caster.config
  * who wants other values adds a profile of their own, starting from a copy
  * ([CastProfile.kt]). A quality level that matches no built-in profile is
  * named "custom" in user-facing text ([profileLabelFor]) — an auto-quality
- * step always lands on a built-in one.
+ * step always lands on a built-in one. The last one, Audio only, sends no
+ * picture at all (ADR-040).
  *
  * Each also carries its H.264 profile and pressure strategy ([toValues]
  * adds the shipped encoder defaults). Rationale: Baseline for Cool (the
@@ -36,6 +37,10 @@ enum class QualityProfile(
     val bitrateMaxBps: Int,
     val h264HighProfile: Boolean,
     val degradation: DegradationStrategy,
+    /** Audio only (ADR-040): the cast sends sound and no picture. */
+    val audioOnly: Boolean = false,
+    /** The profile's game-audio transport; the picture profiles ship the default. */
+    val lowLatencyGameAudio: Boolean = CastConfig.DEFAULT_LOW_LATENCY_GAME_AUDIO,
 ) {
     /** thermal.md Cool: long sessions, warm devices, battery priority — the least added heat. */
     COOL(
@@ -92,7 +97,28 @@ enum class QualityProfile(
         h264HighProfile = true,
         degradation = DegradationStrategy.MAINTAIN_FRAMERATE,
     ),
+    /**
+     * Sound without a picture (ADR-040): the desktop as the phone's sound
+     * card. Raw sound on the DataChannel, which is lossless where the Opus
+     * track is compressed. The picture values are never sent; they are the
+     * defaults a profile of the user's own runs on if they turn Audio only
+     * off again.
+     */
+    AUDIO_ONLY(
+        label = "audio-only",
+        longEdgePx = 1280,
+        fps = 30,
+        bitrateMinBps = 4_000_000,
+        bitrateMaxBps = 6_000_000,
+        h264HighProfile = true,
+        degradation = DegradationStrategy.BALANCED,
+        audioOnly = true,
+        lowLatencyGameAudio = true,
+    ),
 }
+
+/** The built-in profiles that send a picture: every one but Audio only (ADR-040). */
+val PICTURE_PROFILES: List<QualityProfile> = QualityProfile.entries.filterNot { it.audioOnly }
 
 /**
  * A profile's discrete choices and bitrate bounds — named, not magic
@@ -131,10 +157,11 @@ const val PROFILE_CUSTOM = "custom"
 /**
  * The preset whose send targets match exactly, or null for a tweaked config.
  * The inverse of the preset→targets mapping — used for the display label and
- * for naming an auto-quality level in user-facing text (Phase12).
+ * for naming an auto-quality level in user-facing text (Phase12). Only the
+ * picture profiles are matched: Audio only's picture values are never sent.
  */
 fun matchingProfile(longEdgePx: Int, fps: Int, bitrateMinBps: Int, bitrateMaxBps: Int): QualityProfile? =
-    QualityProfile.entries.firstOrNull {
+    PICTURE_PROFILES.firstOrNull {
         it.longEdgePx == longEdgePx && it.fps == fps &&
             it.bitrateMinBps == bitrateMinBps && it.bitrateMaxBps == bitrateMaxBps
     }

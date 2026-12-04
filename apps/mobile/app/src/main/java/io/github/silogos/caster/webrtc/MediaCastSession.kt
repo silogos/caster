@@ -4,8 +4,10 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.app.Activity
 import android.hardware.display.DisplayManager
 import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
@@ -56,6 +58,13 @@ import org.webrtc.VideoTrack
  * thread — the candidate queue, the restart ladder and the stats deltas are
  * only ever touched on the session thread. The signaling listener is registered here and removed on
  * teardown — the session never outlives its socket's usefulness by itself.
+ *
+ * **Audio only** (ADR-040): the profile's `audioOnly` makes this the same pc
+ * with the picture left out. Every video field stays null — no EGL context,
+ * no capturer, no video track, so no VirtualDisplay and no encoder — and the
+ * session owns the `MediaProjection` itself, because Android allows audio
+ * capture only under one. No screen pixel is captured. The ICE ladder, the
+ * re-auth rules and the game-audio path are the screen cast's, unchanged.
  */
 class MediaCastSession(
     private val context: Context,
@@ -132,6 +141,12 @@ class MediaCastSession(
     private var videoSource: VideoSource? = null
     private var capturer: ScreenCapturer? = null
     private var videoTrack: VideoTrack? = null
+
+    /**
+     * An audio-only cast's own projection (ADR-040). A screen cast's lives in
+     * [capturer]; this one has no virtual display under it.
+     */
+    private var audioOnlyProjection: MediaProjection? = null
     private var pc: PeerConnection? = null
     /**
      * The raw-PCM game-audio channel, only for a Low latency profile
@@ -392,7 +407,21 @@ class MediaCastSession(
                     .setFieldTrials(MULTICHANNEL_SEND_FIELD_TRIAL)
                     .createInitializationOptions(),
             )
-            val egl = EglBase.create()
+            // Audio only (ADR-040): the projection exists before anything
+            // else, as the capturer's does — the audio source reads it
+            // lazily, and the capture record must open before WebRTC's own.
+            val audioOnly = config.audioOnly
+            if (audioOnly) {
+                val own = startOwnProjection()
+                if (own === null) {
+                    fatal(Failure.Error("no projection from the consent"))
+                    return
+                }
+                audioOnlyProjection = own
+                Log.i(TAG, "audio-only cast: projection up, no virtual display")
+            }
+            // Video is the EGL context's only user, so an audio-only cast never creates one.
+            val egl = if (audioOnly) null else EglBase.create()
             eglBase = egl
             // Game audio rides the media pc (ADR-003): factory A's ADM is the
             // playback-capture ADM. The track is ALWAYS part of the cast when
@@ -401,70 +430,44 @@ class MediaCastSession(
             // receiver's mixer row never disappears; the live toggle flips the
             // same mute. The projection doesn't exist yet — the audio source
             // fetches it lazily at record start (one consent = one projection,
-            // reused from the capturer).
+            // reused from the capturer, or the session's own for Audio only).
             val newAudio = if (hasRecordAudioPermission()) {
-                PlaybackCaptureAudioSource(context, projection = { capturer?.mediaProjection }, onState = onGameAudioState).also {
+                PlaybackCaptureAudioSource(context, projection = { capturer?.mediaProjection ?: audioOnlyProjection }, onState = onGameAudioState).also {
                     if (!config.gameAudio) it.setMuted(true)
                 }
             } else {
                 Log.w(TAG, "RECORD_AUDIO not granted — casting without game audio")
                 null
             }
+            if (audioOnly && newAudio === null) {
+                // The consent ladder refuses this before a cast starts; a
+                // cast that got here has nothing to send.
+                Log.e(TAG, "an audio-only cast has no audio track — nothing to send")
+                fatal(Failure.Error("audio-only cast without RECORD_AUDIO"))
+                return
+            }
             audio = newAudio
             val factoryBuilder = PeerConnectionFactory.builder()
+            if (egl !== null) {
                 // Encoder policy from the config (designs/mobile-app.html):
                 // hardware-with-fallback (today's behavior) or software-only,
                 // H.264 High profile only when the user left it on.
-                .setVideoEncoderFactory(CastEncoderFactory.create(egl.eglBaseContext, config))
-                .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
+                factoryBuilder
+                    .setVideoEncoderFactory(CastEncoderFactory.create(egl.eglBaseContext, config))
+                    .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
+            }
             if (newAudio !== null) factoryBuilder.setAudioDeviceModule(newAudio.adm)
             val newFactory = factoryBuilder.createPeerConnectionFactory()
             factory = newFactory
 
-            val (width, height) = CaptureSize.scaleTo(config.longEdgePx, physicalWidth, physicalHeight)
-            Log.i(TAG, "capture target ${width}x${height} @ ${config.fps} fps")
-
-            val source = newFactory.createVideoSource(/* isScreencast = */ true)
-            videoSource = source
-            val helper = SurfaceTextureHelper.create("CaptureThread", egl.eglBaseContext)
-            surfaceTextureHelper = helper
-            val newCapturer = ScreenCapturer(projectionPermissionIntent, projectionCallback)
-            capturer = newCapturer
-            newCapturer.initialize(helper, context, source.capturerObserver)
-            newCapturer.startCapture(width, height, config.fps)
-            // The projection is live the moment the capturer starts — open the
-            // capture record NOW, before WebRTC creates its microphone record
-            // at transport start (session-ordering fix for the one-channel
-            // fold, issue #101; see PlaybackCaptureAudioSource.preOpenCapture).
-            newAudio?.preOpenCapture()
-            captureWidth = width
-            captureHeight = height
-            // The cast starts at the user's own rung (= the ceiling) — the
-            // source adapter begins with no scaling to do.
-            adaptedWidth = width
-            adaptedHeight = height
-            currentCaptureFormat = CaptureFormat(width, height, config.fps)
-            // Follow device rotation live (Phase14 fix): the stock capturer
-            // does NOT resize on rotation (found live — a portrait-start cast
-            // kept its portrait virtual display forever, and Android squeezed
-            // the rotated screen into it). The default display's change
-            // events arrive on the session thread via the session handler;
-            // [applyCaptureFormat] no-ops unless a target actually changed.
-            // Since Phase17 a quality step does NOT come through here — it
-            // adapts the source instead ([changeQuality]).
-            val listener = object : DisplayManager.DisplayListener {
-                override fun onDisplayAdded(displayId: Int) = Unit
-                override fun onDisplayRemoved(displayId: Int) = Unit
-                override fun onDisplayChanged(displayId: Int) {
-                    if (displayId == Display.DEFAULT_DISPLAY && active) applyCaptureFormat()
-                }
+            // A screen cast's picture (source, capturer, rotation, track).
+            // Audio only has none of it: every video field stays null.
+            val picture = if (egl !== null) startPicture(egl, newFactory, newAudio) else null
+            if (audioOnly) {
+                // The projection went up at the top; the same ordering as a
+                // screen cast — the capture record opens before WebRTC's own.
+                newAudio?.preOpenCapture()
             }
-            context.getSystemService(DisplayManager::class.java)
-                .registerDisplayListener(listener, handler)
-            displayListener = listener
-
-            val track = newFactory.createVideoTrack(VIDEO_TRACK_ID, source)
-            videoTrack = track
 
             if (newAudio !== null) {
                 val constraints = MediaConstraints().apply {
@@ -499,20 +502,101 @@ class MediaCastSession(
             // not configuration; the desktop never acts on it. The mic flag is
             // the config's *intent*; the service sends the authoritative
             // summary (mic actually on) once it knows — see CastService.
-            signaling.sendSessionInfo(
-                profile = config.profile,
-                width = width,
-                height = height,
-                fps = config.fps,
-                gameAudio = newAudio !== null,
-                mic = config.mic,
-            )
+            if (picture !== null) {
+                signaling.sendSessionInfo(
+                    profile = config.profile,
+                    width = picture.first,
+                    height = picture.second,
+                    fps = config.fps,
+                    gameAudio = newAudio !== null,
+                    mic = config.mic,
+                )
+            } else {
+                // An audio-only cast has no size to state (ADR-040).
+                signaling.sendSessionInfo(
+                    profile = config.profile,
+                    width = null,
+                    height = null,
+                    fps = null,
+                    gameAudio = newAudio !== null,
+                    mic = config.mic,
+                )
+            }
 
             negotiate()
         } catch (t: Throwable) {
             Log.e(TAG, "building the media pipeline failed", t)
             fatal(Failure.Error(t.message ?: t.javaClass.simpleName))
         }
+    }
+
+    /**
+     * An audio-only cast has no screen capturer to own the projection
+     * (ADR-040), so the session creates it: Android's consent is the only
+     * way to allow audio capture. No VirtualDisplay is attached, so no
+     * screen pixel is ever captured. The same callback ends the cast when the
+     * user or the system revokes it. Null when the platform refuses.
+     */
+    private fun startOwnProjection(): MediaProjection? = try {
+        context.getSystemService(MediaProjectionManager::class.java)
+            .getMediaProjection(Activity.RESULT_OK, projectionPermissionIntent)
+            ?.also { it.registerCallback(projectionCallback, handler) }
+    } catch (t: Throwable) {
+        Log.e(TAG, "the projection could not be created", t)
+        null
+    }
+
+    /**
+     * A screen cast's picture, created once per session: the video source,
+     * the screen capturer (which creates the projection and its one
+     * VirtualDisplay), the rotation listener and the video track. Returns the
+     * capture size. Runs on the session thread.
+     */
+    private fun startPicture(egl: EglBase, factory: PeerConnectionFactory, audio: PlaybackCaptureAudioSource?): Pair<Int, Int> {
+        val (width, height) = CaptureSize.scaleTo(config.longEdgePx, physicalWidth, physicalHeight)
+        Log.i(TAG, "capture target ${width}x${height} @ ${config.fps} fps")
+
+        val source = factory.createVideoSource(/* isScreencast = */ true)
+        videoSource = source
+        val helper = SurfaceTextureHelper.create("CaptureThread", egl.eglBaseContext)
+        surfaceTextureHelper = helper
+        val newCapturer = ScreenCapturer(projectionPermissionIntent, projectionCallback)
+        capturer = newCapturer
+        newCapturer.initialize(helper, context, source.capturerObserver)
+        newCapturer.startCapture(width, height, config.fps)
+        // The projection is live the moment the capturer starts — open the
+        // capture record NOW, before WebRTC creates its microphone record
+        // at transport start (session-ordering fix for the one-channel
+        // fold, issue #101; see PlaybackCaptureAudioSource.preOpenCapture).
+        audio?.preOpenCapture()
+        captureWidth = width
+        captureHeight = height
+        // The cast starts at the user's own rung (= the ceiling) — the
+        // source adapter begins with no scaling to do.
+        adaptedWidth = width
+        adaptedHeight = height
+        currentCaptureFormat = CaptureFormat(width, height, config.fps)
+        // Follow device rotation live (Phase14 fix): the stock capturer
+        // does NOT resize on rotation (found live — a portrait-start cast
+        // kept its portrait virtual display forever, and Android squeezed
+        // the rotated screen into it). The default display's change
+        // events arrive on the session thread via the session handler;
+        // [applyCaptureFormat] no-ops unless a target actually changed.
+        // Since Phase17 a quality step does NOT come through here — it
+        // adapts the source instead ([changeQuality]).
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) = Unit
+            override fun onDisplayChanged(displayId: Int) {
+                if (displayId == Display.DEFAULT_DISPLAY && active) applyCaptureFormat()
+            }
+        }
+        context.getSystemService(DisplayManager::class.java)
+            .registerDisplayListener(listener, handler)
+        displayListener = listener
+
+        videoTrack = factory.createVideoTrack(VIDEO_TRACK_ID, source)
+        return width to height
     }
 
     private fun hasRecordAudioPermission(): Boolean =
@@ -528,7 +612,15 @@ class MediaCastSession(
         closePc()
         answeredSession = null
         val newFactory = factory ?: return
-        val newTrack = videoTrack ?: return
+        val newVideoTrack = videoTrack
+        val currentAudioTrack = audioTrack
+        // A screen cast sends its video track and its audio; an audio-only
+        // cast (ADR-040) its audio alone, as the mic pc does. With neither
+        // there is nothing to negotiate.
+        if (newVideoTrack === null && currentAudioTrack === null) {
+            fatal(Failure.Error("no track to send"))
+            return
+        }
 
         val newPc = newFactory.createPeerConnection(LibWebRtcPeer.lanRtcConfiguration(), pcObserver)
         if (newPc === null) {
@@ -537,14 +629,15 @@ class MediaCastSession(
         }
         pc = newPc
         negotiator.attach(LibWebRtcPeer(newPc))
-        val trackSender = newPc.addTrack(newTrack, listOf(STREAM_ID))
-        if (trackSender === null) {
-            fatal(Failure.Error("addTrack returned null — native track wiring failed"))
-            return
+        if (newVideoTrack !== null) {
+            val trackSender = newPc.addTrack(newVideoTrack, listOf(STREAM_ID))
+            if (trackSender === null) {
+                fatal(Failure.Error("addTrack returned null — native track wiring failed"))
+                return
+            }
         }
         // Game audio rides the same pc + stream as the video (ADR-003) — the
         // desktop plays both from one MediaStream.
-        val currentAudioTrack = audioTrack
         if (currentAudioTrack !== null) {
             newPc.addTrack(currentAudioTrack, listOf(STREAM_ID))
             // ADR-033: the profile's Low-latency audio picks the game-audio
@@ -721,6 +814,8 @@ class MediaCastSession(
     fun changeQuality(longEdgePx: Int, fps: Int, bitrateMinBps: Int, bitrateMaxBps: Int) {
         post {
             if (!active) return@post
+            // An audio-only cast has no picture to step (ADR-040).
+            if (config.audioOnly) return@post
             liveLongEdgePx = longEdgePx
             liveFps = fps
             // The display's live bounds — the cast-start snapshot goes stale
@@ -796,6 +891,18 @@ class MediaCastSession(
                         put("type", stats.type)
                         putAll(stats.members)
                     }
+                }
+                if (config.audioOnly) {
+                    // No video sender exists: the line states the audio alone.
+                    val audio = SenderStats.sampleAudioSend(entries)
+                    if (audio !== null) {
+                        val nowMs = System.currentTimeMillis()
+                        val bitrateBps = sendBitrateBps(lastBytesSent, audio.bytesSent, lastStatsAtMs, nowMs)
+                        Log.i(TAG, "audio-only stats: ${bitrateBps / 1_000} kbps" + (audio.rttMs?.let { ", rtt $it ms" } ?: ""))
+                        lastBytesSent = audio.bytesSent
+                        lastStatsAtMs = nowMs
+                    }
+                    return
                 }
                 val sample = SenderStats.sampleVideoSend(entries)
                 if (sample !== null) {
@@ -901,6 +1008,14 @@ class MediaCastSession(
         cancelRecoveryWatchdog()
         releaseGameAudioPipeline()
         closePc()
+        // An audio-only cast owns its projection (ADR-040): release it as the
+        // screen capturer releases its own. The callback is removed first, so
+        // the stop cannot re-enter teardown through it.
+        audioOnlyProjection?.let { own ->
+            runCatching { own.unregisterCallback(projectionCallback) }
+            runCatching { own.stop() }
+        }
+        audioOnlyProjection = null
         try {
             capturer?.stopCapture()
         } catch (t: Throwable) {

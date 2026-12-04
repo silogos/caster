@@ -11,6 +11,8 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -92,6 +94,26 @@ class ProfileScreensUiTest {
             profile.values,
         )
         assertEquals(4, edits)
+    }
+
+    // ---- Audio only (ADR-040) ----
+
+    @Test
+    fun `Audio only hides the picture's cards and keeps their values`() {
+        showEdit()
+        // Zone labels are drawn in capitals.
+        compose.onNodeWithText("Picture", ignoreCase = true).assertExists()
+        // Two On chips while the picture's cards show: auto quality's, and this one's.
+        compose.onAllNodesWithText("On").onLast().performScrollTo().performClick()
+        assertTrue(profile.values.audioOnly)
+        compose.onNodeWithText("Picture", ignoreCase = true).assertDoesNotExist()
+        compose.onNodeWithText("Behaviour", ignoreCase = true).assertDoesNotExist()
+        compose.onNodeWithText("Low latency").performScrollTo().assertExists()
+
+        // Off again: the cards return with every value as it was.
+        compose.onNodeWithText("Off").performScrollTo().performClick()
+        assertEquals(sharp60, profile.values)
+        compose.onNodeWithText("Picture", ignoreCase = true).assertExists()
     }
 
     @Test

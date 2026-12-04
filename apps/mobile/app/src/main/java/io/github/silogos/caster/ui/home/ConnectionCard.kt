@@ -201,12 +201,20 @@ private fun hintRes(hint: LinkHint): Int = when (hint) {
 
 /**
  * The big button under the card: always there, always the next step
- * (ADR-037 §7), so Home keeps its shape in every state.
+ * (ADR-037 §7), so Home keeps its shape in every state. [audioOnly] (ADR-040)
+ * only changes the words: this Share sends sound, not the screen.
  */
 @Composable
-internal fun PrimaryButton(action: PrimaryAction, onShare: () -> Unit, onConnect: () -> Unit, onStop: () -> Unit) {
+internal fun PrimaryButton(
+    action: PrimaryAction,
+    audioOnly: Boolean = false,
+    onShare: () -> Unit,
+    onConnect: () -> Unit,
+    onStop: () -> Unit,
+) {
     val shape = RoundedCornerShape(16.dp)
     val modifier = Modifier.fillMaxWidth().padding(top = 16.dp).heightIn(min = 54.dp)
+    val shareLabel = if (audioOnly) R.string.share_audio_action else R.string.share_screen_action
     when (action) {
         PrimaryAction.Stop -> OutlinedButton(
             onClick = onStop,
@@ -215,7 +223,7 @@ internal fun PrimaryButton(action: PrimaryAction, onShare: () -> Unit, onConnect
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.30f)),
             colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onSurface),
         ) {
-            Text(text = stringResource(R.string.stop_share_screen), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(text = stringResource(if (audioOnly) R.string.stop_share_audio else R.string.stop_share_screen), fontSize = 15.sp, fontWeight = FontWeight.Medium)
         }
         PrimaryAction.Starting -> Button(onClick = {}, enabled = false, shape = shape, modifier = modifier) {
             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -224,8 +232,8 @@ internal fun PrimaryButton(action: PrimaryAction, onShare: () -> Unit, onConnect
         }
         else -> {
             val (label, enabled, onClick) = when (action) {
-                PrimaryAction.Share -> Triple(R.string.share_screen_action, true, onShare)
-                PrimaryAction.ShareDisabled -> Triple(R.string.share_screen_action, false, {})
+                PrimaryAction.Share -> Triple(shareLabel, true, onShare)
+                PrimaryAction.ShareDisabled -> Triple(shareLabel, false, {})
                 PrimaryAction.Connect -> Triple(R.string.home_connect, true, onConnect)
                 else -> Triple(R.string.home_connecting, false, {})
             }

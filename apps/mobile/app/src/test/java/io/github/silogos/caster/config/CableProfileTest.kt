@@ -29,6 +29,16 @@ class CableProfileTest {
         assertTrue(QualityProfile.CAPTURE.toValues().isValid)
     }
 
+    /** ADR-040: the cable can run on Audio only, and Wi-Fi keeps its picture pick. */
+    @Test
+    fun `Audio only picked for the cable makes the next cable cast sound-only`() {
+        val picked = CastSettings.default().withCableSelection(ProfileSelection.BuiltIn(QualityProfile.AUDIO_ONLY))
+        assertTrue(picked.cableActive.audioOnly)
+        assertTrue(picked.toCableConfig().audioOnly)
+        assertEquals("audio-only", picked.toCableConfig().profile)
+        assertEquals(false, picked.toConfig().audioOnly)
+    }
+
     @Test
     fun `picking for the cable leaves the Wi-Fi pick alone`() {
         val mine = CastSettings.default().withProfileAdded("Low Latency", sharp60)

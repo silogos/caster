@@ -329,6 +329,13 @@ class CastService : Service() {
     /** Kept from [StartArgs] for the notification the FGS type updates rebuild. */
     private var desktopName: String = ""
 
+    /** The running cast sends sound and no picture (ADR-040); false without a cast. */
+    private val audioOnlyCast: Boolean get() = config?.audioOnly == true
+
+    /** The ongoing notification's text: the screen cast's, or the audio-only cast's (ADR-040). */
+    private val castNotificationText: String?
+        get() = if (audioOnlyCast) getString(R.string.cast_notification_audio_text) else null
+
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -385,7 +392,8 @@ class CastService : Service() {
                 val fps = intent.getIntExtra(EXTRA_FPS, 0)
                 val bitrateMinBps = intent.getIntExtra(EXTRA_BITRATE_MIN, 0)
                 val bitrateMaxBps = intent.getIntExtra(EXTRA_BITRATE_MAX, 0)
-                if (longEdgePx > 0 && fps > 0 && bitrateMinBps > 0 && bitrateMaxBps > 0) {
+                // An audio-only cast has no picture to steer (ADR-040).
+                if (longEdgePx > 0 && fps > 0 && bitrateMinBps > 0 && bitrateMaxBps > 0 && !audioOnlyCast) {
                     if (session !== null) quality.applyUserLevel(QualityLevel(longEdgePx, fps, bitrateMinBps, bitrateMaxBps))
                 } else {
                     Log.w(TAG, "set-live-quality with incomplete extras — ignored")
@@ -439,7 +447,7 @@ class CastService : Service() {
                         is CastState.Interrupted -> current.startedAtMillis
                         else -> System.currentTimeMillis()
                     }
-                    _state.value = CastState.Casting(args.desktopName, startedAt)
+                    _state.value = CastState.Casting(args.desktopName, startedAt, args.config.audioOnly)
                     // The media session's own summary rides its build; this
                     // one is the authoritative last word — by streaming time
                     // the mic decision (config + permission) is settled, so
@@ -459,15 +467,20 @@ class CastService : Service() {
         session = newSession
         newSession.start(onFatal = { failure -> onFatal(failure) })
         thermalWatch.start()
-        desktopControls.bind(args.signaling)
+        // The virtual camera and the audio-routing mirror are the picture
+        // cast's controls; an audio-only cast has neither (ADR-040).
+        if (!args.config.audioOnly) desktopControls.bind(args.signaling)
         // The STATUS readout's baseline is the user's settings; auto quality
         // rides the cast only when the user left it on (config module: the
         // switch is a cast setting like any other — next-cast semantics).
-        quality.start(
-            QualityLevel(args.config.longEdgePx, args.config.fps, args.config.bitrateMinBps, args.config.bitrateMaxBps),
-            autoQuality = args.config.autoQuality,
-            strategy = DegradationStrategy.fromLabel(args.config.degradationPreference) ?: DegradationStrategy.BALANCED,
-        )
+        // An audio-only cast has no picture to steer, so none of it starts.
+        if (!args.config.audioOnly) {
+            quality.start(
+                QualityLevel(args.config.longEdgePx, args.config.fps, args.config.bitrateMinBps, args.config.bitrateMaxBps),
+                autoQuality = args.config.autoQuality,
+                strategy = DegradationStrategy.fromLabel(args.config.degradationPreference) ?: DegradationStrategy.BALANCED,
+            )
+        }
         val newMic = MicController(
             context = applicationContext,
             signaling = args.signaling,
@@ -518,6 +531,18 @@ class CastService : Service() {
     private fun sendSessionInfo() {
         val currentSignaling = signaling ?: return
         val currentConfig = config ?: return
+        // An audio-only cast states no size: it says so instead (ADR-040).
+        if (currentConfig.audioOnly) {
+            currentSignaling.sendSessionInfo(
+                profile = currentConfig.profile,
+                width = null,
+                height = null,
+                fps = null,
+                gameAudio = _gameAudioState.value != GameAudioState.Off,
+                mic = mic?.isOn == true,
+            )
+            return
+        }
         val live = session?.currentCaptureFormat
         val (width, height) = live?.let { it.width to it.height }
             ?: CaptureSize.scaleTo(currentConfig.longEdgePx, physicalWidth, physicalHeight)
@@ -545,7 +570,7 @@ class CastService : Service() {
         ServiceCompat.startForeground(
             this,
             CastNotifications.NOTIFICATION_ID,
-            notifications.build(desktopName),
+            notifications.build(desktopName, textOverride = castNotificationText),
             CastForegroundTypes.types(micOn, Build.VERSION.SDK_INT),
         )
     }
@@ -557,27 +582,28 @@ class CastService : Service() {
     private fun onInterruption(desktopName: String, sinceMs: Long?) {
         val current = _state.value
         if (sinceMs != null) {
-            val startedAt = (current as? CastState.Casting)?.startedAtMillis ?: return
+            val casting = current as? CastState.Casting ?: return
             val endsAt = sinceMs + CastDropWindow.MS
-            _state.value = CastState.Interrupted(desktopName, CastLink.WIFI, sinceMs, endsAt, startedAt)
+            _state.value = CastState.Interrupted(desktopName, CastLink.WIFI, sinceMs, endsAt, casting.startedAtMillis, casting.audioOnly)
             notifications.notify(
                 notifications.build(
                     desktopName,
-                    textOverride = getString(R.string.cast_waiting_wifi_text),
+                    textOverride = getString(if (casting.audioOnly) R.string.cast_waiting_wifi_audio_text else R.string.cast_waiting_wifi_text),
                     titleOverride = getString(R.string.cast_waiting_wifi_title, desktopName),
                     countdownTo = endsAt,
                 ),
             )
         } else if (current is CastState.Interrupted) {
-            _state.value = CastState.Casting(desktopName, current.startedAtMillis)
-            notifications.notify(notifications.build(desktopName))
+            _state.value = CastState.Casting(desktopName, current.startedAtMillis, current.audioOnly)
+            notifications.notify(notifications.build(desktopName, textOverride = castNotificationText))
         }
     }
 
     /** First-class stop paths (mobile.md): simple user-facing message, details stay in logs. */
     private fun onFatal(failure: MediaCastSession.Failure) {
         val message = when (failure) {
-            MediaCastSession.Failure.ProjectionRevoked -> getString(R.string.cast_stopped_projection_revoked)
+            MediaCastSession.Failure.ProjectionRevoked ->
+                getString(if (audioOnlyCast) R.string.cast_stopped_audio_revoked else R.string.cast_stopped_projection_revoked)
             MediaCastSession.Failure.DesktopEnded -> getString(R.string.session_ended)
             MediaCastSession.Failure.ConnectionLost -> getString(R.string.cast_failed_connection_lost)
             is MediaCastSession.Failure.Error -> getString(R.string.cast_failed_generic)
