@@ -15,9 +15,10 @@ export const initialState = Object.freeze({
   mode: 'choice', // the running link: 'choice' | 'wireless' | 'cable'
   phone: null, // the paired phone's name
   link: 'offline', // 'connected' | 'offline' | 'reconnecting'
-  live: false, // a picture is arriving
+  live: false, // a cast is on air: a picture arriving, or sound with no picture
+  audioOnly: false, // the cast on air has sound and no picture (ADR-040)
   liveSince: 0, // ms epoch the cast started (kept through a drop)
-  info: null, // the phone's session-info: {width, height, fps, gameAudio, mic}
+  info: null, // the phone's session-info: {width, height, fps, gameAudio, mic}, or {video: false, …}
   picture: null, // what arrives, measured once a second: {width, height, fps}
   dropDeadline: null, // ms epoch ADR-036's wait ends
   cable: { state: 'waiting', name: null }, // the cable guide's progress
@@ -49,6 +50,8 @@ const LINK_LABEL = { wireless: 'Wireless', cable: 'Cable' }
  * One event → the next state. `event` is `{type, payload, now}`; `type` is the
  * Rust core's event name, or 'tick' (once a second), 'syphon' / 'camera' (a switch's
  * answer) or 'camera:availability' (whether OBS's camera can be fed here).
+ * `cast:state {live: true, audioOnly: true}` is a cast with sound and no picture
+ * (ADR-040): on air from the moment its link is up, since no frame will arrive.
  */
 export function reduce(state, { type, payload, now = Date.now() }) {
   switch (type) {
@@ -57,7 +60,7 @@ export function reduce(state, { type, payload, now = Date.now() }) {
       const mode = payload.mode ?? 'choice'
       const next = { ...state, mode, phone: payload.name ?? null }
       // Another link: nothing of the old one's cast or guide carries over.
-      return mode === state.mode ? next : { ...next, link: 'offline', live: false, info: null, picture: null, dropDeadline: null, cable: initialState.cable }
+      return mode === state.mode ? next : { ...next, link: 'offline', live: false, audioOnly: false, info: null, picture: null, dropDeadline: null, cable: initialState.cable }
     }
     case 'cable:state':
       return { ...state, cable: { state: payload?.state ?? 'waiting', name: payload?.name ?? state.cable.name } }
@@ -65,8 +68,8 @@ export function reduce(state, { type, payload, now = Date.now() }) {
       return mobileState(state, payload, now)
     case 'cast:state': {
       const live = payload?.live === true
-      if (live) return { ...state, live, link: 'connected', dropDeadline: null, liveSince: state.live || state.dropDeadline ? state.liveSince : now }
-      return { ...state, live, picture: null }
+      if (live) return { ...state, live, audioOnly: payload?.audioOnly === true, link: 'connected', dropDeadline: null, liveSince: state.live || state.dropDeadline ? state.liveSince : now }
+      return { ...state, live, audioOnly: false, picture: null }
     }
     case 'cast:picture':
       return { ...state, picture: payload ?? null }
@@ -96,12 +99,12 @@ function mobileState(state, payload, now) {
     case 'disconnected':
       // A running cast waits five minutes for its link (ADR-036); an idle phone is simply gone.
       // `casting` comes from the cable thread, whose "no picture" arrives just before this event.
-      if (state.live || payload.casting === true) return { ...state, link: 'reconnecting', live: false, picture: null, dropDeadline: now + DROP_WINDOW_MS }
+      if (state.live || payload.casting === true) return { ...state, link: 'reconnecting', live: false, audioOnly: false, picture: null, dropDeadline: now + DROP_WINDOW_MS }
       return { ...state, link: 'offline', live: false, dropDeadline: null }
     case 'session-info':
       return { ...state, info: payload.info ?? state.info }
     case 'forgotten':
-      return { ...state, phone: null, link: 'offline', live: false, info: null, picture: null, dropDeadline: null, videoOpen: false }
+      return { ...state, phone: null, link: 'offline', live: false, audioOnly: false, info: null, picture: null, dropDeadline: null, videoOpen: false }
     default:
       return state
   }
@@ -121,7 +124,8 @@ export function view(state, now = Date.now()) {
       status: statusReadout(state, now),
     },
     // Sound follows the picture: the window, Syphon or the camera (ADR-029, ADR-039 §7).
-    gameSub: state.videoOpen || state.syphonOutput || state.camera.on ? 'Playing on this computer.' : 'Plays while the video window, Syphon or the camera is on.',
+    // A cast with sound and no picture always plays (ADR-040).
+    gameSub: state.audioOnly || state.videoOpen || state.syphonOutput || state.camera.on ? 'Playing on this computer.' : 'Plays while the video window, Syphon or the camera is on.',
     syphon: {
       on: state.syphonOutput,
       sub: state.syphonOutput
@@ -133,8 +137,10 @@ export function view(state, now = Date.now()) {
 }
 
 /** The OBS Virtual Camera row: the switch, whether it can be clicked, its line and a failure. */
-function cameraRow({ camera, live }) {
-  if (camera.on) return { on: true, enabled: true, sub: live ? CAMERA_SUB.feeding : CAMERA_SUB.waiting, message: '' }
+function cameraRow({ camera, live, audioOnly }) {
+  // A cast with sound and no picture feeds the camera nothing (ADR-040).
+  const feeding = live && !audioOnly
+  if (camera.on) return { on: true, enabled: true, sub: feeding ? CAMERA_SUB.feeding : CAMERA_SUB.waiting, message: '' }
   if (camera.availability !== 'ready') return { on: false, enabled: false, sub: CAMERA_SUB[camera.availability] ?? CAMERA_SUB['not-set-up'], message: '' }
   if (camera.failed) return { on: false, enabled: true, sub: CAMERA_SUB.failed, message: CAMERA_FAILED }
   return { on: false, enabled: true, sub: CAMERA_SUB.ready, message: '' }
@@ -147,10 +153,16 @@ export function stageFor(state) {
   return state.mode === 'cable' ? 'guide' : 'qr'
 }
 
-/** "1920×1200 · 60 fps": the cast as the phone set it. */
+/** "1920×1200 · 60 fps": the cast as the phone set it; "Audio only" for a cast with sound and no picture (ADR-040). */
 export function settingsLine(info) {
   if (!info) return 'Live'
+  if (info.video === false) return 'Audio only'
   return `${info.width}×${info.height} · ${info.fps} fps`
+}
+
+/** The card's line for the cast on air. An audio-only cast is known from the event itself: it goes on air before its session-info. */
+function castLine(state) {
+  return state.audioOnly ? 'Audio only' : settingsLine(state.info)
 }
 
 function mmss(ms) {
@@ -180,7 +192,7 @@ export function connectionCard(state, now = Date.now()) {
       countdown: state.dropDeadline ? mmss(state.dropDeadline - now) : null }
   }
   if (state.link === 'connected') {
-    if (state.live) return { ...card, tone: 'ok', status: 'Connected', sub: settingsLine(state.info) }
+    if (state.live) return { ...card, tone: 'ok', status: 'Connected', sub: castLine(state) }
     return { ...card, tone: 'ok', status: 'Connected', footer: { hint: cable ? 'Unplug the phone to disconnect' : 'To switch to the cable, Terminate' } }
   }
   return { ...card, sub: cable ? 'Plug the phone in. It reconnects by itself.' : 'Tap Connect on the phone.',
@@ -195,8 +207,9 @@ export function annunciator(state) {
   return { word: 'STANDBY', tone: '' }
 }
 
-/** Open / Close video: closed and offline, there is nothing to open. */
+/** Open / Close video: closed and offline, there is nothing to open; a cast with sound and no picture has nothing to show (ADR-040). */
 function videoButton(state) {
+  if (state.audioOnly) return { label: 'Open video', primary: false, disabled: true, hint: 'This cast has no picture.' }
   return {
     label: state.videoOpen ? 'Close video' : 'Open video',
     primary: !state.videoOpen,
@@ -213,7 +226,7 @@ function videoButton(state) {
 function statusReadout(state, now) {
   const running = state.live || state.link === 'reconnecting'
   const readout = state.live
-    ? (state.picture ? `${state.picture.width}×${state.picture.height} · ${state.picture.fps} fps` : settingsLine(state.info)) + (state.mode === 'cable' ? ' · USB' : '')
+    ? (state.picture ? `${state.picture.width}×${state.picture.height} · ${state.picture.fps} fps` : castLine(state)) + (state.mode === 'cable' ? ' · USB' : '')
     : state.link === 'reconnecting' ? 'Waiting for the link' : 'Waiting for the cast'
   return {
     timecode: running && state.liveSince ? hhmmss(now - state.liveSince) : '00:00:00',

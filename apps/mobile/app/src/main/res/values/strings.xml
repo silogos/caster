@@ -94,6 +94,12 @@
     <string name="cast_failed_connection_lost">The connection to the desktop was lost. Scan the QR code to reconnect.</string>
     <string name="cast_notification_channel">Screen cast</string>
     <string name="cast_notification_text">Your screen is being shared with the desktop.</string>
+    <!-- The same cast without a picture (ADR-040). -->
+    <string name="cast_notification_audio_text">Your audio is being shared with the desktop.</string>
+    <string name="cast_waiting_wifi_audio_text">Your audio share stays on. The cast carries on when the Wi-Fi connection is back.</string>
+    <string name="cast_waiting_cable_audio_text">Your audio share stays on. Plug the cable back in and the cast carries on.</string>
+    <string name="cast_stopped_audio_revoked">The audio cast was stopped.</string>
+    <string name="usb_cast_timed_out_audio">The cable stayed unplugged for 5 minutes. Plug it in and share your audio again.</string>
     <!-- ADR-036: the cast waits up to five minutes for its link. -->
     <string name="cast_waiting_wifi_title">Reconnecting to %1$s</string>
     <string name="cast_waiting_wifi_text">Your screen share stays on. The cast carries on when the Wi-Fi connection is back.</string>
@@ -129,6 +135,20 @@
     <string name="profile_performance">Performance</string>
     <string name="profile_sharp">Sharp</string>
     <string name="profile_capture">Capture</string>
+    <!-- Audio only (ADR-040): a cast that sends this phone's sound and no picture. -->
+    <string name="profile_audio_only">Audio only</string>
+    <string name="profile_intent_audio_only">This phone\'s sound and no picture. Android still asks to share your screen: that is what allows the audio.</string>
+    <string name="profile_spec_audio_only_low">sound only · low latency</string>
+    <string name="profile_spec_audio_only_standard">sound only · standard</string>
+    <string name="profile_audio_only_hint">Sends sound and no picture. The picture settings are kept for when you switch this off again.</string>
+    <!-- A plain On/Off pair, shared by the settings that have no words of their own. -->
+    <string name="choice_on">On</string>
+    <string name="choice_off">Off</string>
+    <string name="status_audio_only">audio only</string>
+    <string name="profiles_foot_audio_only_cast">For the next cast. This cast sends audio only.</string>
+    <string name="share_audio_action">Share audio</string>
+    <string name="stop_share_audio">Stop sharing audio</string>
+    <string name="audio_only_needs_access">Caster needs audio access to share audio. Allow it, then share again.</string>
     <string name="profile_intent_cool">Lowest heat — best for long sessions and warm devices.</string>
     <string name="profile_intent_balanced">The default — good for most games.</string>
     <string name="profile_intent_performance">Smoother motion for fast games; more heat.</string>

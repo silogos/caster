@@ -47,6 +47,10 @@ data class CastSettings(
     val activeName: String
         get() = nameOf(selection)
 
+    /** The cable's profile values (ADR-034): what the next cable cast runs on. */
+    val cableActive: ProfileValues
+        get() = valuesOf(cableSelection)
+
     private fun valuesOf(target: ProfileSelection): ProfileValues = when (target) {
         is ProfileSelection.BuiltIn -> target.profile.toValues()
         is ProfileSelection.Custom -> customProfile(target.id)?.values ?: CustomProfileRules.FALLBACK.toValues()
@@ -85,6 +89,7 @@ data class CastSettings(
             h264HighProfile = values.h264HighProfile,
             preferredCodec = values.preferredCodec,
             encoderFpsLimit = values.encoderFpsLimit,
+            audioOnly = values.audioOnly,
         )
     }
 

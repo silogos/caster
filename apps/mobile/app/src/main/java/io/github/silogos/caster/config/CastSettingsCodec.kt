@@ -13,11 +13,14 @@ import kotlinx.serialization.json.Json
  * can't fully validate degrades to defaults, logged by the caller — a cast
  * must never run on guessed values.
  *
- * **v9** stores the selected profile, the user's own profiles and the audio
- * switches (ADR-024). **v7** has the same shape and reads as is. **v8**
- * lived for a day (ADR-025's first form): it had one `struggle` field where
- * a profile has `degradationStrategy` and `autoQuality`; it maps back
- * ([STRUGGLE_V8]).
+ * **v10** adds a profile's `audioOnly` (ADR-040): the cast sends sound and
+ * no picture. A document without the field reads as a picture cast, so v7,
+ * v8 and v9 read as they are.
+ *
+ * **v9** added the cable's profile (`cable`, ADR-034). **v7** has the profile
+ * shape. **v8** lived for a day (ADR-025's first form): it had one `struggle`
+ * field where a profile has `degradationStrategy` and `autoQuality`; it maps
+ * back ([STRUGGLE_V8]).
  *
  * **v1–v6** stored one flat set of values (a preset pick overwrote it; the
  * rest was an unnamed "Custom" state). They are still accepted and migrate
@@ -33,11 +36,12 @@ import kotlinx.serialization.json.Json
 object CastSettingsCodec {
 
     /** Storage format version; an unknown one is "not ours" → defaults. */
-    const val VERSION = 9
+    const val VERSION = 10
 
     /** Older profile formats still read (see the class comment). */
     const val PROFILES_V7 = 7
     const val PROFILES_V8 = 8
+    const val PROFILES_V9 = 9
 
     /** v8's one choice → the pressure strategy's label and the auto-quality switch it stood for. */
     private val STRUGGLE_V8 = mapOf(
@@ -94,6 +98,8 @@ object CastSettingsCodec {
         val h264HighProfile: Boolean,
         val encoderFpsLimit: Int? = null,
         val lowLatencyGameAudio: Boolean,
+        /** Absent before v10 → a picture cast. */
+        val audioOnly: Boolean = false,
     )
 
     @Serializable
@@ -165,7 +171,7 @@ object CastSettingsCodec {
     /** Null on anything this build can't fully validate — caller falls back to defaults. */
     fun decode(document: String): CastSettings? = try {
         when (json.decodeFromString<Versioned>(document).v) {
-            VERSION, PROFILES_V7, PROFILES_V8 -> decodeCurrent(json.decodeFromString(document))
+            VERSION, PROFILES_V7, PROFILES_V8, PROFILES_V9 -> decodeCurrent(json.decodeFromString(document))
             in FIRST_FLAT_VERSION..LAST_FLAT_VERSION -> decodeFlat(json.decodeFromString(document))
             else -> null
         }
@@ -244,6 +250,7 @@ object CastSettingsCodec {
         h264HighProfile = h264HighProfile,
         encoderFpsLimit = encoderFpsLimit,
         lowLatencyGameAudio = lowLatencyGameAudio,
+        audioOnly = audioOnly,
     )
 
     /** Null for an unknown label or a value this build does not offer. */
@@ -264,6 +271,7 @@ object CastSettingsCodec {
             h264HighProfile = h264HighProfile,
             encoderFpsLimit = encoderFpsLimit,
             lowLatencyGameAudio = lowLatencyGameAudio,
+            audioOnly = audioOnly,
         )
         return values.takeIf { it.isValid }
     }

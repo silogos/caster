@@ -51,6 +51,7 @@ import io.github.silogos.caster.config.CastSettings
 import io.github.silogos.caster.config.CustomProfile
 import io.github.silogos.caster.config.CustomProfileRules
 import io.github.silogos.caster.config.DegradationStrategy
+import io.github.silogos.caster.config.PICTURE_PROFILES
 import io.github.silogos.caster.config.ProfileSelection
 import io.github.silogos.caster.config.ProfileValues
 import io.github.silogos.caster.config.QualityProfile
@@ -77,6 +78,11 @@ import kotlinx.coroutines.delay
  * built-in ones are fixed. STATUS — casting only — is the card's last zone:
  * the readout header (amber timecode + shorthand quality) over the lamp
  * rows ([statusRows], supplied by Home).
+ *
+ * Audio only (ADR-040): a cast without a picture has nothing to steer, so
+ * while one runs the list means "for the next cast", as when idle. And what
+ * a cast carries cannot change under it: picking Audio only during a screen
+ * cast selects it for the next cast and steers nothing.
  */
 @Composable
 fun QualityConsoleCard(
@@ -95,13 +101,22 @@ fun QualityConsoleCard(
     /** Cable mode (ADR-034, ADR-037): the list shows and picks the cable's profile; only then does a row carry CABLE. */
     cable: Boolean = false,
     onUseForCable: (ProfileSelection) -> Unit = {},
+    /** The running cast is audio-only (ADR-040): no picture to steer. */
+    castingAudioOnly: Boolean = false,
 ) {
-    val current: QualityLevel = if (casting) liveQuality ?: settings.active.toLevel() else settings.active.toLevel()
-    val lit = if (cable && !casting) settings.cableSelection else litSelection(casting, settings, current)
+    // A screen cast's picture can be steered; an audio-only cast's cannot.
+    val steering = casting && !castingAudioOnly
+    val current: QualityLevel = if (steering) liveQuality ?: settings.active.toLevel() else settings.active.toLevel()
+    val lit = when {
+        steering -> litSelection(true, settings, current)
+        // Idle, or an audio-only cast: the stored pick lights up.
+        cable -> settings.cableSelection
+        else -> settings.selection
+    }
     var deleting by remember { mutableStateOf<CustomProfile?>(null) }
     val pick: (ProfileSelection, ProfileValues) -> Unit = { selection, values ->
         when {
-            casting -> onApplyLive(values.toLevel())
+            steering && !values.audioOnly -> onApplyLive(values.toLevel())
             cable -> onUseForCable(selection)
             else -> onSelect(selection)
         }
@@ -113,7 +128,8 @@ fun QualityConsoleCard(
             val selection = ProfileSelection.BuiltIn(preset)
             ProfileRow(
                 name = profileName(preset),
-                tag = pressureTag(preset.degradation),
+                // Audio only has no picture to give up, so it carries no pressure tag.
+                tag = pressureTag(preset.degradation).takeUnless { preset.audioOnly },
                 intent = profileIntent(preset),
                 spec = profileSpec(preset.toValues()),
                 selected = lit == selection,
@@ -130,7 +146,7 @@ fun QualityConsoleCard(
             val selection = ProfileSelection.Custom(profile.id)
             ProfileRow(
                 name = profile.name,
-                tag = pressureTag(profile.values.degradationStrategy),
+                tag = pressureTag(profile.values.degradationStrategy).takeUnless { profile.values.audioOnly },
                 intent = null,
                 spec = profileSpec(profile.values),
                 selected = lit == selection,
@@ -152,6 +168,7 @@ fun QualityConsoleCard(
                 !settings.canAddProfile ->
                     stringResource(R.string.profiles_foot_full, CustomProfileRules.MAX_PROFILES)
 
+                castingAudioOnly -> stringResource(R.string.profiles_foot_audio_only_cast)
                 casting -> stringResource(R.string.profiles_foot_live)
                 cable -> stringResource(R.string.profiles_foot_cable)
                 else -> stringResource(R.string.profiles_foot_next_cast)
@@ -167,7 +184,7 @@ fun QualityConsoleCard(
                         LiveTimecode(startedAtMillis)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = formatLiveReadout(current),
+                            text = if (castingAudioOnly) stringResource(R.string.status_audio_only) else formatLiveReadout(current),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             fontFamily = FontFamily.Monospace,
@@ -202,7 +219,7 @@ fun QualityConsoleCard(
  */
 internal fun litSelection(casting: Boolean, settings: CastSettings, current: QualityLevel): ProfileSelection? {
     if (!casting || settings.active.toLevel() == current) return settings.selection
-    QualityProfile.entries.firstOrNull { it.toValues().toLevel() == current }
+    PICTURE_PROFILES.firstOrNull { it.toValues().toLevel() == current }
         ?.let { return ProfileSelection.BuiltIn(it) }
     return settings.customProfiles.firstOrNull { it.values.toLevel() == current }
         ?.let { ProfileSelection.Custom(it.id) }
@@ -281,8 +298,10 @@ private class ProfileMenu(
 private class UsbTags(val bestOverUsb: Boolean, val cable: Boolean)
 
 private fun usbTags(values: ProfileValues, isCable: Boolean) = UsbTags(
-    bestOverUsb = values.fps > CastSettingChoices.BEST_OVER_USB_FPS_ABOVE ||
-        values.bitrateMaxBps > CastSettingChoices.BEST_OVER_USB_BITRATE_ABOVE_BPS,
+    // An audio-only cast sends no picture, so nothing in it is "best over USB".
+    bestOverUsb = !values.audioOnly &&
+        (values.fps > CastSettingChoices.BEST_OVER_USB_FPS_ABOVE ||
+            values.bitrateMaxBps > CastSettingChoices.BEST_OVER_USB_BITRATE_ABOVE_BPS),
     cable = isCable,
 )
 
@@ -290,7 +309,8 @@ private fun usbTags(values: ProfileValues, isCable: Boolean) = UsbTags(
 @Composable
 private fun ProfileRow(
     name: String,
-    tag: String,
+    /** What the profile gives up first; null when there is no picture to give up (Audio only). */
+    tag: String?,
     intent: String?,
     spec: String,
     selected: Boolean,
@@ -349,11 +369,13 @@ private fun ProfileRow(
                         lineHeight = 20.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (tag != null) {
                     Spacer(Modifier.width(8.dp))
                     PressureTag(text = tag, selected = selected)
                 }
+            }
                 if (usbTags != null && (usbTags.bestOverUsb || usbTags.cable)) {
                     Row(Modifier.padding(top = 4.dp)) {
                         if (usbTags.bestOverUsb) {
@@ -548,6 +570,7 @@ internal fun profileName(preset: QualityProfile): String = when (preset) {
     QualityProfile.PERFORMANCE -> stringResource(R.string.profile_performance)
     QualityProfile.SHARP -> stringResource(R.string.profile_sharp)
     QualityProfile.CAPTURE -> stringResource(R.string.profile_capture)
+    QualityProfile.AUDIO_ONLY -> stringResource(R.string.profile_audio_only)
 }
 
 /**
@@ -561,12 +584,21 @@ private fun profileIntent(preset: QualityProfile): String = when (preset) {
     QualityProfile.PERFORMANCE -> stringResource(R.string.profile_intent_performance)
     QualityProfile.SHARP -> stringResource(R.string.profile_intent_sharp)
     QualityProfile.CAPTURE -> stringResource(R.string.profile_intent_capture)
+    QualityProfile.AUDIO_ONLY -> stringResource(R.string.profile_intent_audio_only)
 }
 
-/** A profile's real numbers as a tabular spec (the prototype's .pick-spec). */
-internal fun profileSpec(values: ProfileValues): String =
-    "${values.longEdgePx} px · ${values.fps} fps · " +
+/**
+ * A profile's real numbers as a tabular spec (the prototype's .pick-spec).
+ * An audio-only profile has no picture numbers: it names how its sound travels.
+ */
+@Composable
+internal fun profileSpec(values: ProfileValues): String = when {
+    values.audioOnly -> stringResource(
+        if (values.lowLatencyGameAudio) R.string.profile_spec_audio_only_low else R.string.profile_spec_audio_only_standard,
+    )
+    else -> "${values.longEdgePx} px · ${values.fps} fps · " +
         "${mbps(values.bitrateMinBps)}–${mbps(values.bitrateMaxBps)} Mbps"
+}
 
 /** The row-divider hairline (1dp line at the row's top edge). */
 private fun Modifier.topHairline(color: Color): Modifier =

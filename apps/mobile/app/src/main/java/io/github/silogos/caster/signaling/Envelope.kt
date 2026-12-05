@@ -211,18 +211,31 @@ object Payloads {
         put("candidate", candidate ?: JsonNull)
     }
 
+    /**
+     * `width`, `height` and `fps` are omitted together for an audio-only cast,
+     * which then carries `video: false` (ADR-040). Absent, `video` means a
+     * picture cast — what every phone before it sent.
+     */
     fun sessionInfo(
         profile: String,
-        width: Int,
-        height: Int,
-        fps: Int,
+        width: Int?,
+        height: Int?,
+        fps: Int?,
         gameAudio: Boolean,
         mic: Boolean,
     ): JsonObject = buildJsonObject {
+        val picture = width != null && height != null && fps != null
+        require(picture || (width === null && height === null && fps === null)) {
+            "session-info carries the whole picture or none of it"
+        }
         put("profile", profile)
-        put("width", width)
-        put("height", height)
-        put("fps", fps)
+        if (picture) {
+            put("width", width!!)
+            put("height", height!!)
+            put("fps", fps!!)
+        } else {
+            put("video", false)
+        }
         put("gameAudio", gameAudio)
         put("mic", mic)
     }

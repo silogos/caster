@@ -453,17 +453,23 @@ impl Session {
                 proto::Outcome::Close(why) => return Control::Close(why),
             },
             "cast-start" if self.trusted => {
-                log::info!(
-                    target: "usb", "cast starts over USB: {}x{} @{} fps, audio {}",
-                    message["w"], message["h"], message["fps"], message["audio"]
-                );
-                self.media.start();
+                let audio_only = proto::cast_is_audio_only(&message);
+                if audio_only {
+                    log::info!(target: "usb", "audio-only cast starts over USB (ADR-040): audio {}, mic {}", message["audio"], message["mic"]);
+                } else {
+                    log::info!(
+                        target: "usb", "cast starts over USB: {}x{} @{} fps, audio {}",
+                        message["w"], message["h"], message["fps"], message["audio"]
+                    );
+                }
+                self.media.start(audio_only);
                 // The deck's chips and settings line: the same shape as Wi-Fi's session-info.
-                self.media.info = json!({
-                    "profile": "usb", "width": message["w"], "height": message["h"], "fps": message["fps"],
-                    "gameAudio": !message["audio"].is_null(), "mic": message["mic"].as_bool().unwrap_or(false),
-                });
+                self.media.info = proto::cast_start_info(&message);
                 announce_mobile(&config.app, json!({ "state": "session-info", "info": self.media.info }));
+                if audio_only {
+                    // On air at once: no frame will arrive to say so.
+                    crate::video::announce_audio_only(&config.app, true);
+                }
             }
             "mic" if self.trusted => {
                 let on = message["on"].as_bool().unwrap_or(false);
@@ -500,6 +506,8 @@ impl Session {
 struct UsbMedia {
     app: tauri::AppHandle,
     casting: bool,
+    /// The cast sends sound and no picture (ADR-040): only the audio engines run.
+    audio_only: bool,
     config: Option<Vec<u8>>,
     decoder: Option<crate::h264::Decoder>,
     renderer: Option<crate::video::Renderer>,
@@ -522,6 +530,7 @@ impl UsbMedia {
         Self {
             app,
             casting: false,
+            audio_only: false,
             config: None,
             decoder: None,
             renderer: None,
@@ -539,12 +548,10 @@ impl UsbMedia {
         }
     }
 
-    fn start(&mut self) {
+    fn start(&mut self, audio_only: bool) {
         self.stop();
         self.casting = true;
-        // A new stream retires any other frame loop (a Wi-Fi cast's) and starts the pacer fresh.
-        self.generation = crate::video::begin_stream();
-        self.renderer = Some(crate::video::Renderer::new());
+        self.audio_only = audio_only;
         crate::audio::reset_session(crate::audio::Track::Game);
         crate::audio::reset_session(crate::audio::Track::Mic);
         self.mic_chunks = 0;
@@ -553,6 +560,12 @@ impl UsbMedia {
         self.last_log = Instant::now();
         self.window_requested = false;
         self.audio_chunks = 0;
+        if audio_only {
+            return; // no decoder, no renderer: there is nothing to show
+        }
+        // A new stream retires any other frame loop (a Wi-Fi cast's) and starts the pacer fresh.
+        self.generation = crate::video::begin_stream();
+        self.renderer = Some(crate::video::Renderer::new());
     }
 
     fn stop(&mut self) {
@@ -563,6 +576,12 @@ impl UsbMedia {
         self.decoder = None;
         self.renderer = None;
         self.config = None;
+        if self.audio_only {
+            // No frame loop ever ran: the picture's state is not this cast's to end.
+            self.audio_only = false;
+            crate::video::announce_audio_only(&self.app, false);
+            return;
+        }
         log::info!(target: "usb", "video ended after {} frames", self.frames);
         if crate::video::is_current_stream(self.generation) {
             crate::video::announce_input(&self.app, false);

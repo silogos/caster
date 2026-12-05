@@ -38,6 +38,12 @@ data class ProfileValues(
     val encoderFpsLimit: Int?,
     /** Keep the game-audio channel on raw PCM16 (Feature 2026-11d; false = the AAC default). */
     val lowLatencyGameAudio: Boolean,
+    /**
+     * The cast sends sound and no picture (ADR-040): no video track, no
+     * encoder, no virtual display. The picture values above are kept, not
+     * sent. Absent from documents before v10, so it defaults to off.
+     */
+    val audioOnly: Boolean = false,
 ) {
     /**
      * A user-picked bitrate range: both ends on the slider's steps and inside
@@ -90,7 +96,8 @@ fun QualityProfile.toValues(): ProfileValues = ProfileValues(
     preferredCodec = PreferredVideoCodec.H264,
     h264HighProfile = h264HighProfile,
     encoderFpsLimit = null,
-    lowLatencyGameAudio = CastConfig.DEFAULT_LOW_LATENCY_GAME_AUDIO,
+    lowLatencyGameAudio = lowLatencyGameAudio,
+    audioOnly = audioOnly,
 )
 
 /** The limits on the user's own profiles — named, not magic (AGENTS.md). */

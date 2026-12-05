@@ -19,6 +19,9 @@ import androidx.core.content.ContextCompat
  * POST_NOTIFICATIONS (Android 13+, the cast notification's visibility) →
  * the per-cast projection consent. Every grant but the last is **non-fatal**:
  * a denial just moves to the next step (a video-only cast beats no cast).
+ *
+ * One exception, Audio only (ADR-040): a cast without a picture has nothing
+ * but its sound, so RECORD_AUDIO is required there.
  */
 internal enum class ShareStep { RECORD_AUDIO, NOTIFICATIONS, PROJECTION }
 
@@ -26,23 +29,43 @@ internal enum class ShareStep { RECORD_AUDIO, NOTIFICATIONS, PROJECTION }
  * The step after [after] (null = the ladder's start), skipping permissions
  * already held. A step is asked at most once per Share tap — the answer,
  * granted or denied, always advances — so a denial can never loop.
+ *
+ * For an audio-only cast with RECORD_AUDIO missing, the ladder asks for it
+ * once and then ends (null): there is no cast to start without it.
  */
-internal fun nextShareStep(after: ShareStep?, recordAudioGranted: Boolean, notificationsGranted: Boolean): ShareStep =
-    ShareStep.entries.first { step ->
+internal fun nextShareStep(
+    after: ShareStep?,
+    recordAudioGranted: Boolean,
+    notificationsGranted: Boolean,
+    audioOnly: Boolean = false,
+): ShareStep? {
+    if (audioOnly && !recordAudioGranted) {
+        return if (after == null) ShareStep.RECORD_AUDIO else null
+    }
+    return ShareStep.entries.first { step ->
         (after == null || step > after) && when (step) {
             ShareStep.RECORD_AUDIO -> !recordAudioGranted
             ShareStep.NOTIFICATIONS -> !notificationsGranted
             ShareStep.PROJECTION -> true
         }
     }
+}
 
 /**
  * Wires the ladder's three launchers once (it used to be written out three
  * times in HomeScreen). Returns the Share action; [onConsent] receives the
  * projection consent result — single use, never stored.
+ *
+ * [audioOnly] is read when the Share action runs ("the next cast's profile,
+ * read fresh"); when it holds and RECORD_AUDIO is refused, the ladder ends
+ * before the screen-sharing dialog and [onAudioOnlyRefused] is called.
  */
 @Composable
-internal fun rememberShareScreenFlow(onConsent: (Intent) -> Unit): () -> Unit {
+internal fun rememberShareScreenFlow(
+    audioOnly: () -> Boolean = { false },
+    onAudioOnlyRefused: () -> Unit = {},
+    onConsent: (Intent) -> Unit,
+): () -> Unit {
     val context = LocalContext.current
     // Set below; the permission callbacks run long after composition.
     var advance: (ShareStep?) -> Unit = {}
@@ -57,7 +80,7 @@ internal fun rememberShareScreenFlow(onConsent: (Intent) -> Unit): () -> Unit {
         advance(ShareStep.NOTIFICATIONS)
     }
     advance = { after ->
-        when (nextShareStep(after, isGranted(context, Manifest.permission.RECORD_AUDIO), notificationsGranted(context))) {
+        when (nextShareStep(after, isGranted(context, Manifest.permission.RECORD_AUDIO), notificationsGranted(context), audioOnly())) {
             ShareStep.RECORD_AUDIO -> {
                 MicPermissionAsks.markAsked(context)
                 recordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -65,6 +88,7 @@ internal fun rememberShareScreenFlow(onConsent: (Intent) -> Unit): () -> Unit {
             ShareStep.NOTIFICATIONS -> notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             ShareStep.PROJECTION ->
                 projectionLauncher.launch(context.getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent())
+            null -> onAudioOnlyRefused()
         }
     }
     return { advance(null) }

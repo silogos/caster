@@ -50,6 +50,7 @@ import io.github.silogos.caster.config.DegradationStrategy
 import io.github.silogos.caster.config.QualityProfile
 import io.github.silogos.caster.config.toValues
 import io.github.silogos.caster.config.MicDeviceSource
+import io.github.silogos.caster.config.ProfileSelection
 import io.github.silogos.caster.hotspot.HotspotMachine
 import io.github.silogos.caster.pairing.PairingClient
 import io.github.silogos.caster.pairing.PairingError
@@ -115,6 +116,9 @@ class DesignExportTest {
     private val withOwnProfiles = CastSettings.default()
         .withProfileAdded("Stream 60", QualityProfile.SHARP.toValues().copy(fps = 60, degradationStrategy = DegradationStrategy.MAINTAIN_FRAMERATE).withBitrateRange(4_000_000, 12_000_000))
         .withProfileAdded("Couch", QualityProfile.SHARP.toValues().copy(autoQuality = false))
+
+    /** The built-in Audio only profile picked for the next cast (ADR-040). */
+    private val audioOnlySelected = CastSettings.default().withSelection(ProfileSelection.BuiltIn(QualityProfile.AUDIO_ONLY))
 
     /** Scrolling screens: a tall window, the frame as tall as the content. */
     @Test
@@ -190,6 +194,30 @@ class DesignExportTest {
             "09 Profile · Edit" to {
                 ProfileEditContent(
                     profile = withOwnProfiles.customProfiles.first(),
+                    selected = true,
+                    canDuplicate = true,
+                    onRename = {},
+                    onEdit = {},
+                    onDuplicate = {},
+                    onDelete = {},
+                )
+            },
+            // Sound with no picture (ADR-040): the built-in profile picked, a cast on it, and a profile of the user's set to it.
+            "13 Home · Audio only" to {
+                home(CastState.Idle, settings = audioOnlySelected)
+            },
+            "14 Home · On air, audio only" to {
+                home(
+                    CastState.Casting("Gaming PC", castingSince, audioOnly = true),
+                    gameAudio = GameAudioState.Active,
+                    thermal = ThermalState(status = ThermalStatus.LIGHT, headroom = 0.62f, batteryTempC = 34.5f),
+                    settings = audioOnlySelected,
+                )
+            },
+            "15 Profile · Edit, audio only" to {
+                val own = withOwnProfiles.customProfiles.first()
+                ProfileEditContent(
+                    profile = own.copy(values = own.values.copy(audioOnly = true)),
                     selected = true,
                     canDuplicate = true,
                     onRename = {},

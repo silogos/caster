@@ -291,7 +291,12 @@ impl Engine {
 
     /// The gain the callback applies now.
     fn current_gain(&self) -> f32 {
-        let showing = sound_plays(WINDOW_OPEN.load(Ordering::Relaxed), SYPHON_ON.load(Ordering::Relaxed), CAMERA_ON.load(Ordering::Relaxed));
+        let showing = sound_plays(
+            WINDOW_OPEN.load(Ordering::Relaxed),
+            SYPHON_ON.load(Ordering::Relaxed),
+            CAMERA_ON.load(Ordering::Relaxed),
+            AUDIO_ONLY.load(Ordering::Relaxed),
+        );
         output_gain(f32::from_bits(self.gain_bits.load(Ordering::Relaxed)), showing)
     }
 }
@@ -312,6 +317,8 @@ fn engine(track: Track) -> &'static Engine {
 static WINDOW_OPEN: AtomicBool = AtomicBool::new(false);
 static SYPHON_ON: AtomicBool = AtomicBool::new(false);
 static CAMERA_ON: AtomicBool = AtomicBool::new(false);
+/// A cast with sound and no picture is on air (ADR-040).
+static AUDIO_ONLY: AtomicBool = AtomicBool::new(false);
 
 /// Sets a track's output level (clamped to 0.0–1.0); takes effect on the
 /// next callback. Mute is a gain of 0 — the stats keep counting.
@@ -335,12 +342,25 @@ pub fn set_camera_on(on: bool) {
     CAMERA_ON.store(on, Ordering::Relaxed);
 }
 
+/// A cast that sends sound and no picture went on air (`true`) or ended
+/// (ADR-040). It has no picture for the window, Syphon or the camera to
+/// show, so its sound plays whatever their state.
+pub fn set_audio_only(on: bool) {
+    AUDIO_ONLY.store(on, Ordering::Relaxed);
+}
+
+/// Whether an audio-only cast is on air.
+pub fn audio_only() -> bool {
+    AUDIO_ONLY.load(Ordering::Relaxed)
+}
+
 /// Sound goes with the picture: it plays while the video window, the
 /// Syphon output or the OBS camera shows the cast. A call app takes the
 /// picture from the camera and the sound from Caster Audio / Caster Mic,
-/// so the camera counts too (ADR-039 §7).
-fn sound_plays(window_open: bool, syphon_on: bool, camera_on: bool) -> bool {
-    window_open || syphon_on || camera_on
+/// so the camera counts too (ADR-039 §7). An audio-only cast has no picture
+/// to follow, so it plays by itself (ADR-040, amending ADR-029).
+fn sound_plays(window_open: bool, syphon_on: bool, camera_on: bool, audio_only: bool) -> bool {
+    audio_only || window_open || syphon_on || camera_on
 }
 
 /// The gain the callback applies: the user's level, or silence while
@@ -1236,10 +1256,16 @@ mod tests {
 
     #[test]
     fn sound_plays_while_the_window_syphon_or_the_camera_shows_the_cast() {
-        assert!(!sound_plays(false, false, false), "nothing shows the cast: silent");
-        assert!(sound_plays(true, false, false), "the video window");
-        assert!(sound_plays(false, true, false), "Syphon with the window closed — OBS still gets the sound");
-        assert!(sound_plays(false, false, true), "only the camera on — a call app still gets the sound (ADR-039 §7)");
-        assert!(sound_plays(true, true, true));
+        assert!(!sound_plays(false, false, false, false), "nothing shows the cast: silent");
+        assert!(sound_plays(true, false, false, false), "the video window");
+        assert!(sound_plays(false, true, false, false), "Syphon with the window closed — OBS still gets the sound");
+        assert!(sound_plays(false, false, true, false), "only the camera on — a call app still gets the sound (ADR-039 §7)");
+        assert!(sound_plays(true, true, true, false));
+    }
+
+    #[test]
+    fn an_audio_only_cast_plays_with_nothing_showing_the_cast() {
+        assert!(sound_plays(false, false, false, true), "no window, Syphon or camera: the sound is all the cast has (ADR-040)");
+        assert!(sound_plays(true, false, false, true));
     }
 }

@@ -1,6 +1,6 @@
 # Caster
 
-Cast your **Android screen**, **game audio**, and **microphone** to a desktop over the local Wi-Fi network or a USB cable — no ADB, no Developer Options.
+Cast your **Android screen**, **game audio**, and **microphone** to a desktop over the local Wi-Fi network or a USB cable — no ADB, no Developer Options. Or cast **sound only** with the **Audio only** profile, and the desktop works as the phone's sound card.
 
 Built for mobile gamers and streamers: the phone runs the game and controls the cast; the desktop is a receiver that is trivially easy to capture in OBS.
 
@@ -21,6 +21,8 @@ The Android app is the source of truth for every cast setting (resolution, FPS, 
 | Screen | `MediaProjection` + hardware H.264 | WebRTC (LAN) | Native video window |
 | Game audio | `AudioPlaybackCapture` (separate track) | WebRTC (LAN) | Speakers, with its own volume |
 | Microphone | Android mic APIs (separate track) | WebRTC (LAN) | Speakers, with its own volume — not played by the native receiver yet (see [Desktop receivers](#desktop-receivers)) |
+
+With the **Audio only** profile the phone sends the two audio tracks and no screen ([ADR-040](docs/decisions/ADR-040-a-cast-can-send-sound-without-a-picture.md)).
 
 Game audio and microphone are **never mixed on Android** — they travel as separate logical tracks so the desktop can control their volumes independently. See [docs/architecture/audio.md](docs/architecture/audio.md).
 

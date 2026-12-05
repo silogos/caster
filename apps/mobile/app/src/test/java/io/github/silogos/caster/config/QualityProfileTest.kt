@@ -1,7 +1,9 @@
 package io.github.silogos.caster.config
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -97,12 +99,40 @@ class QualityProfileTest {
     /** Phase12: the inverse mapping — naming an auto-quality level for the user. */
     @Test
     fun `matchingProfile inverts the preset targets`() {
-        for (preset in QualityProfile.entries) {
+        for (preset in PICTURE_PROFILES) {
             assertEquals(
                 preset,
                 matchingProfile(preset.longEdgePx, preset.fps, preset.bitrateMinBps, preset.bitrateMaxBps),
             )
         }
         assertNull(matchingProfile(longEdgePx = 1280, fps = 30, bitrateMinBps = 4_000_000, bitrateMaxBps = 5_000_000))
+    }
+
+    /** ADR-040: the built-in Audio only profile sends sound and no picture, on raw sound. */
+    @Test
+    fun `Audio only casts no picture and uses the raw-sound channel`() {
+        val values = QualityProfile.AUDIO_ONLY.toValues()
+        assertTrue(values.audioOnly)
+        assertTrue(values.lowLatencyGameAudio)
+        assertTrue(values.isValid)
+        val config = CastSettings.default().withSelection(ProfileSelection.BuiltIn(QualityProfile.AUDIO_ONLY)).toConfig()
+        assertEquals("audio-only", config.profile)
+        assertEquals(true, config.audioOnly)
+        assertEquals(true, config.lowLatencyGameAudio)
+    }
+
+    /**
+     * Its picture values are placeholders that are never sent, so they name
+     * no picture profile: a cast running on them is not "audio-only".
+     */
+    @Test
+    fun `Audio only is never the name of a picture`() {
+        val audioOnly = QualityProfile.AUDIO_ONLY.toValues()
+        assertEquals(
+            QualityProfile.BALANCED,
+            matchingProfile(audioOnly.longEdgePx, audioOnly.fps, audioOnly.bitrateMinBps, audioOnly.bitrateMaxBps),
+        )
+        assertFalse(QualityProfile.AUDIO_ONLY in PICTURE_PROFILES)
+        assertEquals(QualityProfile.entries.size - 1, PICTURE_PROFILES.size)
     }
 }
