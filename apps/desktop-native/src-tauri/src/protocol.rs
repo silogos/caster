@@ -172,14 +172,15 @@ pub fn parse_ice(payload: &Value) -> Result<(PcId, Option<Candidate>), Rejection
     Ok((pc, candidate))
 }
 
-/// `session-info` — display-only; returned verbatim when well-formed.
+/// `session-info` — display-only; returned verbatim when well-formed. A
+/// picture cast states the encoder's configuration; an audio-only cast says
+/// `video: false` instead and states no size (ADR-040).
 pub fn parse_session_info(payload: &Value) -> Result<Value, Rejection> {
     let well_formed = payload["profile"].is_string()
-        && payload["width"].is_number()
-        && payload["height"].is_number()
-        && payload["fps"].is_number()
         && payload["gameAudio"].is_boolean()
-        && payload["mic"].is_boolean();
+        && payload["mic"].is_boolean()
+        && (payload["video"].as_bool() == Some(false)
+            || (payload["width"].is_number() && payload["height"].is_number() && payload["fps"].is_number()));
     if well_formed {
         Ok(payload.clone())
     } else {
@@ -277,6 +278,9 @@ mod tests {
         let info = json!({ "profile": "balanced", "width": 1920, "height": 1200, "fps": 60, "gameAudio": true, "mic": false });
         assert_eq!(parse_session_info(&info).unwrap(), info);
         assert!(parse_session_info(&json!({ "profile": "balanced" })).is_err());
+        let audio_only = json!({ "profile": "audio-only", "video": false, "gameAudio": true, "mic": false });
+        assert_eq!(parse_session_info(&audio_only).unwrap(), audio_only, "sound without a picture states no size (ADR-040)");
+        assert!(parse_session_info(&json!({ "profile": "balanced", "video": true, "gameAudio": true, "mic": false })).is_err(), "a picture cast states its size");
         assert_eq!(device_name_from_ua("Caster/1.0 (Android 16; TB321FU)"), "TB321FU");
         assert_eq!(device_name_from_ua("Caster/1.0 (Pixel 8)"), "Pixel 8");
         assert_eq!(device_name_from_ua("no-parens"), "Android device");

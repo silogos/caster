@@ -1,6 +1,7 @@
 package io.github.silogos.caster.ui.home
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
@@ -77,6 +78,7 @@ import io.github.silogos.caster.service.AdaptiveUiState
 import io.github.silogos.caster.service.AudioRoutingUiState
 import io.github.silogos.caster.service.CastService
 import io.github.silogos.caster.service.CastState
+import io.github.silogos.caster.service.isAudioOnly
 import io.github.silogos.caster.service.isLive
 import io.github.silogos.caster.service.liveDesktopName
 import io.github.silogos.caster.service.liveStartedAtMillis
@@ -177,8 +179,14 @@ fun HomeScreen(
     }
 
     // The share consent ladder (ShareConsent.kt): every grant is non-fatal;
-    // the projection consent is per cast, never stored.
-    val shareScreen = rememberShareScreenFlow { consentData ->
+    // the projection consent is per cast, never stored. Audio only is the
+    // one exception (ADR-040): it needs RECORD_AUDIO, and a refusal ends the
+    // ladder with a message instead of starting a cast with nothing to send.
+    var audioOnlyRefused by rememberSaveable { mutableStateOf(false) }
+    val shareScreen = rememberShareScreenFlow(
+        audioOnly = { nextCastIsAudioOnly(context, Link.Wireless) },
+        onAudioOnlyRefused = { audioOnlyRefused = true },
+    ) { consentData ->
         val signaling = ConnectedDesktop.releaseForCast() ?: return@rememberShareScreenFlow
         val (width, height) = DisplaySize.physicalPx(context)
         // "Changes take effect on the next cast": read the store fresh.
@@ -198,9 +206,15 @@ fun HomeScreen(
         if (!started) ConnectedDesktop.takeBack(signaling)
     }
     // A cast over the cable (ADR-034): the same consent ladder, its own service.
-    val shareOverUsb = rememberShareScreenFlow { consentData ->
+    val shareOverUsb = rememberShareScreenFlow(
+        audioOnly = { nextCastIsAudioOnly(context, Link.Cable) },
+        onAudioOnlyRefused = { audioOnlyRefused = true },
+    ) { consentData ->
         UsbCastService.start(context, consentData)
     }
+    // A new Share clears the last refusal's message.
+    val share: () -> Unit = { audioOnlyRefused = false; shareScreen() }
+    val shareUsb: () -> Unit = { audioOnlyRefused = false; shareOverUsb() }
     // The mic row follows RECORD_AUDIO itself, casting or not (review group
     // F): once Android stops asking, a repeat request is an instant denial
     // with no dialog — the switch used to do nothing — so the row offers
@@ -311,11 +325,12 @@ fun HomeScreen(
         onToggleVirtualCamera = { CastService.requestToggleVirtualCamera(context) },
         audioRouting = audioRouting,
         onSetAudioRouting = { mode -> CastService.requestSetAudioRouting(context, mode) },
-        onShareScreen = shareScreen,
+        audioOnlyRefused = audioOnlyRefused,
+        onShareScreen = share,
         onStopShareScreen = { CastService.requestStop(context) },
         usbState = usbState,
         usbCastState = usbCastState,
-        onShareOverUsb = shareOverUsb,
+        onShareOverUsb = shareUsb,
         onStopUsb = { UsbCastService.requestStop(context) },
         onDisconnect = { CastService.requestDisconnect(context) },
         onTerminate = { CastService.requestTerminate(context) },
@@ -373,6 +388,8 @@ fun HomeContent(
     onSetAudioRouting: (String) -> Unit = {},
         onShareScreen: () -> Unit = {},
         onStopShareScreen: () -> Unit = {},
+        /** Audio only was refused RECORD_AUDIO (ADR-040): why no cast started. */
+        audioOnlyRefused: Boolean = false,
         /** The cable link (ADR-034); None hides everything USB. */
         usbState: UsbLink.State = UsbLink.State.None,
         /** The cable cast (ADR-036): Casting, Interrupted while the cable is out, Failed when the wait ran out. */
@@ -393,6 +410,12 @@ fun HomeContent(
     // ADR-036: a cast waiting for its link is still the running cast.
     val casting = castState.isLive()
     val usbCasting = usbCastState.isLive()
+    // ADR-040: a cast that sends sound and no picture has no picture rows to show.
+    val audioOnlyCast = castState.isAudioOnly() || usbCastState.isAudioOnly()
+    // The big button speaks of what its Share sends: the running cast's while
+    // one runs, else the next cast's profile on the active link.
+    val shareAudioOnly =
+        if (casting || usbCasting) audioOnlyCast else if (link == Link.Cable) settings.cableActive.audioOnly else settings.active.audioOnly
     val interruption = (castState as? CastState.Interrupted) ?: (usbCastState as? CastState.Interrupted)
     val annunc = when {
         interruption != null -> ConsoleAnnunciator.RECONNECTING
@@ -481,6 +504,24 @@ fun HomeContent(
                 IconListRow(iconRes = R.drawable.ic_warning, title = failure.message, err = true)
             }
         }
+        // Audio only needs RECORD_AUDIO (ADR-040): the share stopped here, and no cast started.
+        if (audioOnlyRefused) {
+            Spacer(Modifier.height(12.dp))
+            CastCard {
+                IconListRow(
+                    iconRes = R.drawable.ic_warning,
+                    title = stringResource(R.string.audio_only_needs_access),
+                    // Once Android stops asking, only its settings can grant it (review group F).
+                    sub = if (micPermission == MicPermission.Blocked) stringResource(R.string.mic_blocked) else null,
+                    err = true,
+                    footer = if (micPermission == MicPermission.Blocked) {
+                        { CastTextButton(text = stringResource(R.string.open_settings), onClick = onOpenMicSettings) }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
         val ui = linkUi(link, savedName, connection, pairingState, usbState, castState, usbCastState)
         ConnectionCard(
             ui = ui,
@@ -525,6 +566,7 @@ fun HomeContent(
 
         PrimaryButton(
             action = ui.primary,
+            audioOnly = shareAudioOnly,
             onShare = if (link == Link.Cable) onShareOverUsb else onShareScreen,
             onConnect = onConnectSaved,
             onStop = if (link == Link.Cable) onStopUsb else onStopShareScreen,
@@ -550,6 +592,7 @@ fun HomeContent(
             // The cable in and no Wi-Fi cast running: the list is the cable's (ADR-034).
             cable = link == Link.Cable,
             onUseForCable = onUseForCable,
+            castingAudioOnly = audioOnlyCast,
             onAddProfile = { addingProfile = true },
             onEditProfile = onEditProfile,
             onDuplicateProfile = onDuplicateProfile,
@@ -557,8 +600,11 @@ fun HomeContent(
             modifier = Modifier.padding(top = 16.dp),
             statusRows = {
                 ThermalLedRow(thermalState, topDivider = false)
-                AdaptiveLedRow(adaptiveState, topDivider = true)
-                EncoderInUseRow(encoderInUse, topDivider = true)
+                // The adaptive lamp and the encoder are the picture's; an audio-only cast has neither (ADR-040).
+                if (!audioOnlyCast) {
+                    AdaptiveLedRow(adaptiveState, topDivider = true)
+                    EncoderInUseRow(encoderInUse, topDivider = true)
+                }
                 if (BuildConfig.DEBUG) {
                     DebugToneButton(topDivider = true)
                 }
@@ -690,8 +736,9 @@ fun HomeContent(
 
         // ---- Virtual camera (ADR-007): visible only while casting AND the
         // desktop announced the capability (proto 2 + vc-status available) —
-        // the switch is the phone's control; the desktop shows state only. ----
-        if (casting && vcState.capability != VcCapability.Hidden) {
+        // the switch is the phone's control; the desktop shows state only.
+        // An audio-only cast has no picture to publish (ADR-040).
+        if (casting && !audioOnlyCast && vcState.capability != VcCapability.Hidden) {
             SilkscreenLabel(stringResource(R.string.home_virtual_camera))
             CastCard {
                 IconListRow(
@@ -718,6 +765,15 @@ private fun resumeFailureMessage(error: PairingError): String = stringResource(
         else -> R.string.pairing_error_bad_auth
     }
 )
+
+/**
+ * Whether the next cast on [link] sends sound and no picture (ADR-040): the
+ * selected profile, read from the store as a cast's start reads it.
+ */
+private fun nextCastIsAudioOnly(context: Context, link: Link): Boolean {
+    val settings = CastSettingsStore(context).load()
+    return if (link == Link.Cable) settings.toCableConfig().audioOnly else settings.toConfig().audioOnly
+}
 
 /** The bar's annunciator states — machine words (designs/mobile-app.html). */
 internal enum class ConsoleAnnunciator(val labelRes: Int, val tone: AnnuncTone) {

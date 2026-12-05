@@ -3,6 +3,10 @@
 //! phone's `media` offer: video track (CVPixelBuffer frames on macOS), the
 //! `game-audio` DataChannel, and the dual-mono fallback audio track.
 //!
+//! An audio-only cast (ADR-040) is the same answerer with no video track:
+//! its offer has no `m=video` line, and the cast goes live when the pc
+//! connects instead of when a frame arrives.
+//!
 //! The factory carries `with_zero_playout_delay()` — the native receiver's
 //! video latency knob (docs: livekit::webrtc). Interop with the phone's
 //! pinned libwebrtc 1.3.8 sender is libwebrtc↔libwebrtc — the best-tested
@@ -21,6 +25,7 @@ use crate::protocol::{Candidate, PcId};
 use crate::signaling::{IceSender, OutboundIce};
 use futures_util::StreamExt;
 use livekit::webrtc::peer_connection::{IceGatheringState, PeerConnectionState};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The answer to set locally and send. The media pc's Opus fmtp asks for
 /// stereo: libwebrtc sizes the receive decoder from the LOCAL description,
@@ -48,7 +53,7 @@ use std::sync::{Arc, Mutex};
 /// encoder enumeration dispatches internally and requires NSApplication
 /// context during creation (crashed with NSException otherwise, found
 /// live in M0-r).
-use crate::video::{announce_input, announce_picture, poll_window_visibility, ReceivedPicture};
+use crate::video::{announce_audio_only, announce_input, announce_picture, poll_window_visibility, ReceivedPicture};
 
 static FACTORY: std::sync::OnceLock<PeerConnectionFactory> = std::sync::OnceLock::new();
 
@@ -121,6 +126,11 @@ pub struct MediaAnswerer {
     /// The incoming video track, kept to restart frame consumption after an
     /// ICE restart (a Failed state ends the frame loop; the track survives).
     video_track: Arc<Mutex<Option<livekit::webrtc::video_track::RtcVideoTrack>>>,
+    /// The current offer carries no `m=video` line on the media pc: an
+    /// audio-only cast (ADR-040). Read by the connection-state callback, which
+    /// then makes the cast live when the pc connects — no frame will arrive
+    /// to say so.
+    audio_only_offer: Arc<AtomicBool>,
 }
 
 /// libwebrtc DataChannel handle moved across the callback threads; the
@@ -144,6 +154,7 @@ impl MediaAnswerer {
             ice_out: Arc::new(Mutex::new(None)),
             remote_session: Mutex::new(None),
             video_track: Arc::new(Mutex::new(None)),
+            audio_only_offer: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -155,6 +166,14 @@ impl MediaAnswerer {
         let offer = SessionDescription::parse(sdp_text, SdpType::Offer)
             .map_err(|e| format!("offer parse: {e}"))?;
         let session = sdp_session_id(sdp_text).map(str::to_owned);
+        // The kind of cast is read from the offer itself, never from the
+        // display-only `session-info` (ADR-040): the media pc of an
+        // audio-only cast has no video section.
+        let audio_only = self.role == PcId::Media && !offer_has_video(sdp_text);
+        if self.role == PcId::Media {
+            log::info!(target: "webrtc", "the media offer is {}", if audio_only { "an audio-only cast: no video section" } else { "a picture cast" });
+        }
+        self.audio_only_offer.store(audio_only, Ordering::Relaxed);
         *self.ice_out.lock().expect("ice lock") = Some(ice.clone());
 
         // An ICE restart renegotiates the phone's SAME pc: answer it on ours,
@@ -365,6 +384,7 @@ impl MediaAnswerer {
         })));
 
         let state_app = self.app.clone();
+        let audio_only = Arc::clone(&self.audio_only_offer);
         pc.on_connection_state_change(Some(Box::new(move |state| {
             log::info!(target: "webrtc", "pc={} state: {state:?}", role.as_str());
             if role != PcId::Media {
@@ -375,7 +395,13 @@ impl MediaAnswerer {
             // The link is gone (the phone stopped, dropped, or the pc was
             // replaced): no input until frames flow again.
             if matches!(state, PeerConnectionState::Disconnected | PeerConnectionState::Failed | PeerConnectionState::Closed) {
+                announce_audio_only(&state_app, false);
                 announce_input(&state_app, false);
+            }
+            // An audio-only cast is live once its pc connects (ADR-040):
+            // no frame will arrive to say so.
+            if state == PeerConnectionState::Connected && audio_only.load(Ordering::Relaxed) {
+                announce_audio_only(&state_app, true);
             }
             if matches!(state, PeerConnectionState::Failed | PeerConnectionState::Closed) {
                 crate::video::end_streams();
@@ -450,6 +476,7 @@ impl MediaAnswerer {
         if self.role == PcId::Media {
             crate::power::keep_display_awake(false);
             crate::video::end_streams();
+            announce_audio_only(&self.app, false);
             announce_input(&self.app, false);
         }
         *self.game_audio_dc.lock().expect("dc keep lock") = None;
@@ -472,6 +499,14 @@ const STALE_STREAM_CHECK: std::time::Duration = std::time::Duration::from_secs(1
 /// offers mean the same remote pc.
 pub fn sdp_session_id(sdp: &str) -> Option<&str> {
     sdp.lines().find_map(|line| line.strip_prefix("o=")).and_then(|origin| origin.split_whitespace().nth(1))
+}
+
+/// Whether an offer carries a video section. A media offer without one is an
+/// audio-only cast (ADR-040): the phone adds no video track for it, so no
+/// `m=video` line exists. A section the offer rejects (`port 0`) still counts
+/// as a picture cast; the phone never sends such an offer.
+pub(crate) fn offer_has_video(sdp: &str) -> bool {
+    sdp.lines().any(|line| line.starts_with("m=video "))
 }
 
 /// Starts the frame loop for `video` on its own thread (not the shared Tauri
@@ -726,5 +761,16 @@ mod tests {
     #[test]
     fn an_sdp_without_an_origin_line_has_no_session() {
         assert_eq!(sdp_session_id("v=0\r\ns=-\r\n"), None);
+    }
+
+    const AUDIO_ONLY_OFFER: &str = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2\r\n";
+
+    #[test]
+    fn an_offer_with_no_video_section_is_an_audio_only_cast() {
+        assert!(!super::offer_has_video(AUDIO_ONLY_OFFER), "the media pc of an audio-only cast (ADR-040)");
+        assert!(super::offer_has_video(&format!("{AUDIO_ONLY_OFFER}m=video 9 UDP/TLS/RTP/SAVPF 96\r\n")));
+        assert!(super::offer_has_video(&format!("{AUDIO_ONLY_OFFER}m=video 0 UDP/TLS/RTP/SAVPF 96\r\n")), "a rejected section still says a picture cast");
+        // A line that merely mentions video is not a section.
+        assert!(!super::offer_has_video(&format!("{AUDIO_ONLY_OFFER}a=content:video\r\n")));
     }
 }

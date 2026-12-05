@@ -5,8 +5,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import io.github.silogos.caster.config.CastSettings
+import io.github.silogos.caster.config.ProfileSelection
+import io.github.silogos.caster.config.QualityProfile
 import io.github.silogos.caster.service.CastState
 import io.github.silogos.caster.service.ConnectedDesktop
+import io.github.silogos.caster.service.VcCapability
+import io.github.silogos.caster.service.VirtualCameraUiState
 import io.github.silogos.caster.ui.theme.CasterTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -27,15 +31,22 @@ class HomeContentUiTest {
     private var shares = 0
     private var stops = 0
 
-    private fun show(castState: CastState) {
+    private fun show(
+        castState: CastState,
+        settings: CastSettings = CastSettings.default(),
+        encoderInUse: String? = null,
+        vcState: VirtualCameraUiState = VirtualCameraUiState(),
+    ) {
         compose.setContent {
             CasterTheme {
                 HomeContent(
                     castState = castState,
                     connection = ConnectedDesktop.State.Connected("Gaming PC"),
-                    settings = CastSettings.default(),
+                    settings = settings,
                     onShareScreen = { shares++ },
                     onStopShareScreen = { stops++ },
+                    encoderInUse = encoderInUse,
+                    vcState = vcState,
                 )
             }
         }
@@ -71,5 +82,42 @@ class HomeContentUiTest {
         show(CastState.Failed(message))
         compose.onNodeWithText("Fault", ignoreCase = true).assertExists()
         compose.onNodeWithText(message).assertExists()
+    }
+
+    // ---- Audio only (ADR-040) ----
+
+    @Test
+    fun `with Audio only selected, the button shares audio`() {
+        show(CastState.Idle, settings = CastSettings.default().withSelection(ProfileSelection.BuiltIn(QualityProfile.AUDIO_ONLY)))
+        compose.onNodeWithText("Share audio").performScrollTo().performClick()
+        assertEquals(1, shares)
+        compose.onNodeWithText("Share screen").assertDoesNotExist()
+    }
+
+    @Test
+    fun `an audio-only cast stops with its own words, and shows none of the picture's rows`() {
+        show(
+            CastState.Casting("Gaming PC", startedAtMillis = System.currentTimeMillis(), audioOnly = true),
+            encoderInUse = "c2.qti.avc.encoder",
+            vcState = VirtualCameraUiState(capability = VcCapability.Ready),
+        )
+        compose.onNodeWithText("On air", ignoreCase = true).assertExists()
+        compose.onNodeWithText("audio only").assertExists()
+        compose.onNodeWithText("Stop sharing audio").performScrollTo().performClick()
+        assertEquals(1, stops)
+        compose.onNodeWithText("Stop share screen").assertDoesNotExist()
+        compose.onNodeWithText("Encoder: c2.qti.avc.encoder").assertDoesNotExist()
+        compose.onNodeWithText("Virtual camera").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a screen cast still shows the encoder and the virtual camera`() {
+        show(
+            CastState.Casting("Gaming PC", startedAtMillis = System.currentTimeMillis()),
+            encoderInUse = "c2.qti.avc.encoder",
+            vcState = VirtualCameraUiState(capability = VcCapability.Ready),
+        )
+        compose.onNodeWithText("Encoder: c2.qti.avc.encoder").assertExists()
+        compose.onNodeWithText("Virtual camera").assertExists()
     }
 }

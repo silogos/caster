@@ -129,6 +129,42 @@ class EnvelopeCodecTest {
         assertEquals("balanced", profile)
     }
 
+    /** ADR-040: an audio-only cast states no size; it says `video: false` instead. */
+    @Test
+    fun `an audio-only session-info carries video false and no size`() {
+        val info = parse(
+            EnvelopeCodec.encode(
+                Envelope.TYPE_SESSION_INFO,
+                1,
+                SESSION_ID,
+                Payloads.sessionInfo(profile = "audio-only", width = null, height = null, fps = null, gameAudio = true, mic = false),
+            ),
+        )
+        assertEquals(false, info.payload["video"]?.jsonPrimitive?.boolean)
+        assertEquals(null, info.payload["width"])
+        assertEquals(null, info.payload["height"])
+        assertEquals(null, info.payload["fps"])
+        assertEquals("audio-only", info.payload["profile"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun `a picture cast's session-info is unchanged, with no video field`() {
+        val picture = Payloads.sessionInfo(profile = "balanced", width = 1280, height = 720, fps = 30, gameAudio = true, mic = false)
+        assertEquals(false, picture.containsKey("video"))
+        assertEquals(1280, picture["width"]?.jsonPrimitive?.int)
+    }
+
+    @Test
+    fun `a session-info with half a picture is refused`() {
+        var thrown = false
+        try {
+            Payloads.sessionInfo(profile = "balanced", width = 1280, height = null, fps = 30, gameAudio = true, mic = false)
+        } catch (e: IllegalArgumentException) {
+            thrown = true
+        }
+        assertTrue(thrown)
+    }
+
     private fun parse(raw: String): Envelope {
         val parsed = EnvelopeCodec.parse(raw)
         assertTrue(parsed is EnvelopeParseResult.Valid)

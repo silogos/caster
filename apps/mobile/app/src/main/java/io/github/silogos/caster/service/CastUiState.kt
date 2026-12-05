@@ -22,9 +22,12 @@ sealed interface CastState {
     data object Idle : CastState
     data class Starting(val desktopName: String) : CastState
 
-    /** [startedAtMillis] feeds the Home hero's live elapsed readout (wall
-     * clock at the streaming transition; 0 = unknown, the UI falls back). */
-    data class Casting(val desktopName: String, val startedAtMillis: Long = 0L) : CastState
+    /**
+     * [startedAtMillis] feeds the Home hero's live elapsed readout (wall
+     * clock at the streaming transition; 0 = unknown, the UI falls back).
+     * [audioOnly] (ADR-040): this cast sends sound and no picture.
+     */
+    data class Casting(val desktopName: String, val startedAtMillis: Long = 0L, val audioOnly: Boolean = false) : CastState
 
     /**
      * ADR-036: the link dropped mid-cast and the cast waits for it, the
@@ -38,12 +41,20 @@ sealed interface CastState {
         val sinceMillis: Long,
         val endsAtMillis: Long,
         val startedAtMillis: Long = 0L,
+        val audioOnly: Boolean = false,
     ) : CastState
     data class Failed(val message: String) : CastState
 }
 
 /** A cast exists: streaming, or waiting for its link (ADR-036). */
 fun CastState.isLive(): Boolean = this is CastState.Casting || this is CastState.Interrupted
+
+/** The running cast sends sound and no picture (ADR-040); false without a cast. */
+fun CastState.isAudioOnly(): Boolean = when (this) {
+    is CastState.Casting -> audioOnly
+    is CastState.Interrupted -> audioOnly
+    else -> false
+}
 
 fun CastState.liveDesktopName(): String? = when (this) {
     is CastState.Casting -> desktopName

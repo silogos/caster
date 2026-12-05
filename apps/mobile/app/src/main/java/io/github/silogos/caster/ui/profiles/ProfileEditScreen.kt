@@ -173,142 +173,25 @@ fun ProfileEditContent(
                 },
             )
 
-            // ---- Picture ----
-            SilkscreenLabel(stringResource(R.string.profile_card_picture))
-            CastCard {
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp)) {
-                    SubLabel(R.string.settings_resolution)
-                    val edges = CastSettingChoices.LONG_EDGE_CHOICES.sortedDescending()
-                    CastChipRow(
-                        options = edges.map { stringResource(R.string.settings_px, it) to (it == values.longEdgePx) },
-                        onSelect = { index -> onEdit { it.copy(longEdgePx = edges[index]) } },
-                    )
+            // The picture's cards are not shown for an audio-only profile (ADR-040):
+            // their values are kept, not used.
+            if (!values.audioOnly) PictureSettings(values, onEdit)
 
-                    SubLabel(R.string.settings_fps)
-                    val rates = CastSettingChoices.FPS_CHOICES.sortedDescending()
-                    CastChipRow(
-                        options = rates.map { stringResource(R.string.settings_fps_value, it) to (it == values.fps) },
-                        onSelect = { index -> onEdit { it.copy(fps = rates[index]) } },
-                    )
-                    if (values.fps > CastSettingChoices.BEST_OVER_USB_FPS_ABOVE) HintText(R.string.profile_hint_fps_120)
-
-                    BitrateRange(
-                        minBps = values.bitrateMinBps,
-                        maxBps = values.bitrateMaxBps,
-                        onCommit = { least, most -> onEdit { it.withBitrateRange(least, most) } },
-                    )
-                }
-            }
-
-            // ---- Behaviour: what the cast gives up, and whether it may lower itself ----
-            SilkscreenLabel(stringResource(R.string.profile_card_behaviour))
-            CastCard {
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp)) {
-                    SubLabel(R.string.settings_degradation, wifiOnly = true)
-                    CastChipRow(
-                        options = DegradationStrategy.entries.map { strategy ->
-                            stringResource(
-                                when (strategy) {
-                                    DegradationStrategy.BALANCED -> R.string.degradation_balanced
-                                    DegradationStrategy.MAINTAIN_FRAMERATE -> R.string.degradation_framerate
-                                    DegradationStrategy.MAINTAIN_RESOLUTION -> R.string.degradation_resolution
-                                },
-                            ) to (strategy == values.degradationStrategy)
-                        },
-                        onSelect = { index -> onEdit { it.copy(degradationStrategy = DegradationStrategy.entries[index]) } },
-                    )
-                    HintText(R.string.settings_degradation_hint)
-                    HintText(R.string.profile_hint_pressure_cable)
-
-                    SubLabel(R.string.settings_auto_quality)
-                    CastChipRow(
-                        options = listOf(
-                            stringResource(R.string.auto_quality_on) to values.autoQuality,
-                            stringResource(R.string.auto_quality_off) to !values.autoQuality,
-                        ),
-                        onSelect = { index -> onEdit { it.copy(autoQuality = index == 0) } },
-                    )
-                    HintText(R.string.settings_auto_quality_hint)
-                }
-            }
-
-            // ---- Encoder ----
-            SilkscreenLabel(stringResource(R.string.profile_card_encoder))
-            CastCard {
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp)) {
-                    SubLabel(R.string.settings_encoder)
-                    CastChipRow(
-                        options = listOf(
-                            stringResource(R.string.settings_encoder_hardware) to
-                                (values.encoderImpl == EncoderImplementation.HARDWARE),
-                            stringResource(R.string.settings_encoder_software) to
-                                (values.encoderImpl == EncoderImplementation.SOFTWARE),
-                        ),
-                        onSelect = { index ->
-                            onEdit {
-                                it.copy(
-                                    encoderImpl = if (index == 0) {
-                                        EncoderImplementation.HARDWARE
-                                    } else {
-                                        EncoderImplementation.SOFTWARE
-                                    },
-                                )
-                            }
-                        },
-                    )
-                    HintText(
-                        if (values.encoderImpl == EncoderImplementation.HARDWARE) {
-                            R.string.settings_encoder_hardware_hint
-                        } else {
-                            R.string.settings_encoder_software_hint
-                        },
-                    )
-
-                    SubLabel(R.string.profile_video_codec, wifiOnly = true)
-                    CastChipRow(
-                        options = listOf(
-                            stringResource(R.string.settings_codec_h264) to (values.preferredCodec == PreferredVideoCodec.H264),
-                            stringResource(R.string.settings_codec_vp8) to (values.preferredCodec == PreferredVideoCodec.VP8),
-                        ),
-                        onSelect = { index ->
-                            onEdit {
-                                it.copy(preferredCodec = if (index == 0) PreferredVideoCodec.H264 else PreferredVideoCodec.VP8)
-                            }
-                        },
-                    )
-                    HintText(R.string.profile_hint_codec_cable)
-
-                    SubLabel(R.string.settings_h264_profile)
-                    CastChipRow(
-                        options = listOf(
-                            stringResource(R.string.settings_h264_profile_baseline) to !values.h264HighProfile,
-                            stringResource(R.string.settings_h264_profile_high) to values.h264HighProfile,
-                        ),
-                        enabled = values.preferredCodec == PreferredVideoCodec.H264,
-                        onSelect = { index -> onEdit { it.copy(h264HighProfile = index == 1) } },
-                    )
-                    if (values.preferredCodec != PreferredVideoCodec.H264) {
-                        HintText(R.string.settings_h264_profile_codec_hint)
-                    }
-
-                    SubLabel(R.string.settings_encoder_fps_limit)
-                    val limits = listOf(null) + AdvancedSettingChoices.ENCODER_FPS_LIMIT_CHOICES
-                    CastChipRow(
-                        options = limits.map { limit ->
-                            (limit?.let { stringResource(R.string.settings_fps_value, it) }
-                                ?: stringResource(R.string.settings_encoder_fps_off)) to
-                                (limit == values.encoderFpsLimit)
-                        },
-                        onSelect = { index -> onEdit { it.copy(encoderFpsLimit = limits[index]) } },
-                    )
-                    HintText(R.string.settings_encoder_fps_hint)
-                }
-            }
-
-            // ---- Audio: how the game audio travels (which tracks ride the cast is Home's) ----
+            // ---- Audio: what the cast carries, and how the game audio travels
+            // (which tracks ride the cast is Home's) ----
             SilkscreenLabel(stringResource(R.string.profile_card_audio))
             CastCard {
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp)) {
+                    SubLabel(R.string.profile_audio_only)
+                    CastChipRow(
+                        options = listOf(
+                            stringResource(R.string.choice_on) to values.audioOnly,
+                            stringResource(R.string.choice_off) to !values.audioOnly,
+                        ),
+                        onSelect = { index -> onEdit { it.copy(audioOnly = index == 0) } },
+                    )
+                    HintText(R.string.profile_audio_only_hint)
+
                     SubLabel(R.string.settings_low_latency_game_audio, wifiOnly = true)
                     CastChipRow(
                         options = listOf(
@@ -359,6 +242,145 @@ fun ProfileEditContent(
             },
             onDismiss = { confirmingDelete = false },
         )
+    }
+}
+
+/**
+ * A profile's picture: the Picture, Behaviour and Encoder cards, emitted into
+ * the screen's column. An audio-only profile skips them (ADR-040).
+ */
+@Composable
+private fun PictureSettings(values: ProfileValues, onEdit: ((ProfileValues) -> ProfileValues) -> Unit) {
+    // ---- Picture ----
+    SilkscreenLabel(stringResource(R.string.profile_card_picture))
+    CastCard {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp)) {
+            SubLabel(R.string.settings_resolution)
+            val edges = CastSettingChoices.LONG_EDGE_CHOICES.sortedDescending()
+            CastChipRow(
+                options = edges.map { stringResource(R.string.settings_px, it) to (it == values.longEdgePx) },
+                onSelect = { index -> onEdit { it.copy(longEdgePx = edges[index]) } },
+            )
+
+            SubLabel(R.string.settings_fps)
+            val rates = CastSettingChoices.FPS_CHOICES.sortedDescending()
+            CastChipRow(
+                options = rates.map { stringResource(R.string.settings_fps_value, it) to (it == values.fps) },
+                onSelect = { index -> onEdit { it.copy(fps = rates[index]) } },
+            )
+            if (values.fps > CastSettingChoices.BEST_OVER_USB_FPS_ABOVE) HintText(R.string.profile_hint_fps_120)
+
+            BitrateRange(
+                minBps = values.bitrateMinBps,
+                maxBps = values.bitrateMaxBps,
+                onCommit = { least, most -> onEdit { it.withBitrateRange(least, most) } },
+            )
+        }
+    }
+
+    // ---- Behaviour: what the cast gives up, and whether it may lower itself ----
+    SilkscreenLabel(stringResource(R.string.profile_card_behaviour))
+    CastCard {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp)) {
+            SubLabel(R.string.settings_degradation, wifiOnly = true)
+            CastChipRow(
+                options = DegradationStrategy.entries.map { strategy ->
+                    stringResource(
+                        when (strategy) {
+                            DegradationStrategy.BALANCED -> R.string.degradation_balanced
+                            DegradationStrategy.MAINTAIN_FRAMERATE -> R.string.degradation_framerate
+                            DegradationStrategy.MAINTAIN_RESOLUTION -> R.string.degradation_resolution
+                        },
+                    ) to (strategy == values.degradationStrategy)
+                },
+                onSelect = { index -> onEdit { it.copy(degradationStrategy = DegradationStrategy.entries[index]) } },
+            )
+            HintText(R.string.settings_degradation_hint)
+            HintText(R.string.profile_hint_pressure_cable)
+
+            SubLabel(R.string.settings_auto_quality)
+            CastChipRow(
+                options = listOf(
+                    stringResource(R.string.auto_quality_on) to values.autoQuality,
+                    stringResource(R.string.auto_quality_off) to !values.autoQuality,
+                ),
+                onSelect = { index -> onEdit { it.copy(autoQuality = index == 0) } },
+            )
+            HintText(R.string.settings_auto_quality_hint)
+        }
+    }
+
+    // ---- Encoder ----
+    SilkscreenLabel(stringResource(R.string.profile_card_encoder))
+    CastCard {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp)) {
+            SubLabel(R.string.settings_encoder)
+            CastChipRow(
+                options = listOf(
+                    stringResource(R.string.settings_encoder_hardware) to
+                        (values.encoderImpl == EncoderImplementation.HARDWARE),
+                    stringResource(R.string.settings_encoder_software) to
+                        (values.encoderImpl == EncoderImplementation.SOFTWARE),
+                ),
+                onSelect = { index ->
+                    onEdit {
+                        it.copy(
+                            encoderImpl = if (index == 0) {
+                                EncoderImplementation.HARDWARE
+                            } else {
+                                EncoderImplementation.SOFTWARE
+                            },
+                        )
+                    }
+                },
+            )
+            HintText(
+                if (values.encoderImpl == EncoderImplementation.HARDWARE) {
+                    R.string.settings_encoder_hardware_hint
+                } else {
+                    R.string.settings_encoder_software_hint
+                },
+            )
+
+            SubLabel(R.string.profile_video_codec, wifiOnly = true)
+            CastChipRow(
+                options = listOf(
+                    stringResource(R.string.settings_codec_h264) to (values.preferredCodec == PreferredVideoCodec.H264),
+                    stringResource(R.string.settings_codec_vp8) to (values.preferredCodec == PreferredVideoCodec.VP8),
+                ),
+                onSelect = { index ->
+                    onEdit {
+                        it.copy(preferredCodec = if (index == 0) PreferredVideoCodec.H264 else PreferredVideoCodec.VP8)
+                    }
+                },
+            )
+            HintText(R.string.profile_hint_codec_cable)
+
+            SubLabel(R.string.settings_h264_profile)
+            CastChipRow(
+                options = listOf(
+                    stringResource(R.string.settings_h264_profile_baseline) to !values.h264HighProfile,
+                    stringResource(R.string.settings_h264_profile_high) to values.h264HighProfile,
+                ),
+                enabled = values.preferredCodec == PreferredVideoCodec.H264,
+                onSelect = { index -> onEdit { it.copy(h264HighProfile = index == 1) } },
+            )
+            if (values.preferredCodec != PreferredVideoCodec.H264) {
+                HintText(R.string.settings_h264_profile_codec_hint)
+            }
+
+            SubLabel(R.string.settings_encoder_fps_limit)
+            val limits = listOf(null) + AdvancedSettingChoices.ENCODER_FPS_LIMIT_CHOICES
+            CastChipRow(
+                options = limits.map { limit ->
+                    (limit?.let { stringResource(R.string.settings_fps_value, it) }
+                        ?: stringResource(R.string.settings_encoder_fps_off)) to
+                        (limit == values.encoderFpsLimit)
+                },
+                onSelect = { index -> onEdit { it.copy(encoderFpsLimit = limits[index]) } },
+            )
+            HintText(R.string.settings_encoder_fps_hint)
+        }
     }
 }
 

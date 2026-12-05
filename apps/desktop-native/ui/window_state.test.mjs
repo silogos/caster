@@ -1,7 +1,7 @@
 // node --test apps/desktop-native/ui/window_state.test.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { initialState, reduce, view, DROP_WINDOW_MS, CAMERA_FAILED } from './window_state.js'
+import { initialState, reduce, view, settingsLine, DROP_WINDOW_MS, CAMERA_FAILED } from './window_state.js'
 
 /** Runs events through the reducer: [type, payload, now?]. */
 const run = (events, state = initialState) =>
@@ -160,4 +160,74 @@ test('the camera and Syphon are independent switches', () => {
   assert.equal(view(both).syphon.on, true)
   assert.equal(view(both).camera.on, true)
   assert.equal(view(reduce(both, { type: 'syphon', payload: false })).camera.on, true, 'Syphon off leaves the camera on')
+})
+
+// ---- sound with no picture (ADR-040, design frame 27) -------------------------
+
+const AUDIO_ONLY_INFO = { profile: 'audio-only', video: false, gameAudio: true, mic: true }
+
+test('an audio-only cast on Wi-Fi: on air before its session-info, readout "Audio only", Open video disabled, sound playing', () => {
+  // The receiver reads the kind of cast from the offer: on air when the pc connects, before the phone's session-info.
+  const s = run([['link:mode', { mode: 'wireless', name: 'P' }], ['pairing:mobile-state', { state: 'connected', name: 'P' }],
+    ['cast:state', { live: true, audioOnly: true }, 1000]])
+  let v = view(s, 2000).deck
+  assert.deepEqual([v.annunciator.word, v.card.sub, v.card.footer, v.status.readout], ['ON AIR', 'Audio only', null, 'Audio only'])
+  assert.deepEqual([v.video.label, v.video.primary, v.video.disabled, v.video.hint], ['Open video', false, true, 'This cast has no picture.'])
+  assert.equal(view(s).gameSub, 'Playing on this computer.', 'with no window, Syphon or camera showing the cast')
+  assert.equal(s.picture, null)
+
+  const info = reduce(s, { type: 'pairing:mobile-state', payload: { state: 'session-info', info: AUDIO_ONLY_INFO }, now: 2500 })
+  v = view(info, 61_000).deck
+  assert.deepEqual([v.status.timecode, v.status.readout, v.card.sub, v.status.game, v.status.mic], ['00:01:00', 'Audio only', 'Audio only', true, true])
+  assert.equal(settingsLine(info.info), 'Audio only', 'no size is stated for it')
+})
+
+test('an audio-only cast on the cable: on air after its session-info, "· USB", and the button comes back when it ends', () => {
+  // The cable thread's order: the phone's session-info, then on air.
+  const s = run([...connected, ['pairing:mobile-state', { state: 'session-info', info: AUDIO_ONLY_INFO }],
+    ['cast:state', { live: true, audioOnly: true }, 1000]])
+  const v = view(s, 2000).deck
+  assert.deepEqual([v.annunciator.word, v.status.readout, v.video.hint], ['ON AIR', 'Audio only · USB', 'This cast has no picture.'])
+  assert.equal(v.card.footer, null, 'no Terminate while on air')
+  assert.equal(view(s).gameSub, 'Playing on this computer.')
+
+  const ended = view(reduce(s, { type: 'cast:state', payload: { live: false, audioOnly: false }, now: 3000 })).deck
+  assert.deepEqual([ended.annunciator.word, ended.status.readout], ['STANDBY', 'Waiting for the cast'])
+  assert.equal(ended.video.disabled, false)
+})
+
+test('the cast after an audio-only one is a picture cast again', () => {
+  const next = run([...connected, ['cast:state', { live: true, audioOnly: true }, 1000], ['cast:state', { live: false }, 3000],
+    ['cast:state', { live: true }, 4000]])
+  assert.deepEqual([next.audioOnly, next.liveSince], [false, 4000])
+  assert.deepEqual([view(next).deck.status.readout, view(next).deck.video.disabled], ['Live · USB', false])
+})
+
+test('an audio-only cast unplugged mid-cast waits for the link like any cast, and carries on', () => {
+  // The cable thread's order on an unplug: the cast stops, then the link reports it went mid-cast.
+  const s = run([...connected, ['cast:state', { live: true, audioOnly: true }, 1000], ['cast:state', { live: false, audioOnly: false }, 9000],
+    ['pairing:mobile-state', { state: 'disconnected', link: 'usb', casting: true }, 9000]])
+  assert.deepEqual([s.link, s.live, s.audioOnly], ['reconnecting', false, false])
+  const v = view(s, 17_000).deck
+  assert.deepEqual([v.card.status, v.status.readout, v.status.timecode], ['Reconnecting…', 'Waiting for the link', '00:00:16'])
+  // Back within the window: the phone's cast-start says again what kind of cast it is.
+  const back = reduce(s, { type: 'cast:state', payload: { live: true, audioOnly: true }, now: 20_500 })
+  assert.equal(view(back, 31_000).deck.status.timecode, '00:00:30', 'the same cast that started at 1 s')
+  assert.equal(view(back).deck.video.hint, 'This cast has no picture.')
+})
+
+test('no audio-only cast outlives its cast, phone or link', () => {
+  const on = [...connected, ['cast:state', { live: true, audioOnly: true }]]
+  assert.equal(run([...on, ['cast:state', { live: false }]]).audioOnly, false)
+  assert.equal(run([...on, ['pairing:mobile-state', { state: 'forgotten' }]]).audioOnly, false)
+  assert.equal(run([...on, ['link:mode', { mode: 'wireless', name: null }]]).audioOnly, false)
+  assert.equal(view(run([...on, ['cast:state', { live: false }]])).gameSub, 'Plays while the video window, Syphon or the camera is on.')
+})
+
+test("the camera shows OBS's own picture during an audio-only cast: there is no picture to feed", () => {
+  const base = reduce(initialState, { type: 'camera', payload: true })
+  assert.match(view(reduce(base, { type: 'cast:state', payload: { live: true } })).camera.sub, /pick the camera/)
+  const audioOnly = view(reduce(base, { type: 'cast:state', payload: { live: true, audioOnly: true } }))
+  assert.match(audioOnly.camera.sub, /OBS's own picture/)
+  assert.equal(audioOnly.camera.on, true)
 })

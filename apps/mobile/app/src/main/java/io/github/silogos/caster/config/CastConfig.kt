@@ -59,6 +59,12 @@ data class CastConfig(
     val preferredCodec: PreferredVideoCodec = PreferredVideoCodec.H264,
     /** Encoder-side fps cap; null follows the capture frame rate. */
     val encoderFpsLimit: Int? = null,
+    /**
+     * ADR-040: the cast sends sound and no picture. The media pc carries the
+     * audio track (and the game-audio channel) alone: no video track, no
+     * encoder, no virtual display, and nothing that steers a picture.
+     */
+    val audioOnly: Boolean = false,
 ) {
     companion object {
         /** webrtc.md: initial sender targets (adjusted in Phases 10–12). */

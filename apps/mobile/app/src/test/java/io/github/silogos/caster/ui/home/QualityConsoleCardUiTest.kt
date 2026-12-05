@@ -47,7 +47,13 @@ class QualityConsoleCardUiTest {
     private val deleted = mutableListOf<Int>()
     private var adds = 0
 
-    private fun show(settings: CastSettings, casting: Boolean = false, live: QualityLevel? = null, cable: Boolean = false) {
+    private fun show(
+        settings: CastSettings,
+        casting: Boolean = false,
+        live: QualityLevel? = null,
+        cable: Boolean = false,
+        castingAudioOnly: Boolean = false,
+    ) {
         compose.setContent {
             CasterTheme {
                 QualityConsoleCard(
@@ -62,6 +68,7 @@ class QualityConsoleCardUiTest {
                     onDuplicateProfile = { duplicated.add(it) },
                     onDeleteProfile = { deleted.add(it) },
                     cable = cable,
+                    castingAudioOnly = castingAudioOnly,
                 )
             }
         }
@@ -174,5 +181,66 @@ class QualityConsoleCardUiTest {
         compose.onNodeWithText("${CustomProfileRules.MAX_PROFILES} profiles is the most.", substring = true).assertExists()
         compose.onNodeWithContentDescription("More for P0").performClick()
         compose.onNodeWithText("Duplicate").assertDoesNotExist()
+    }
+
+    // ---- Audio only (ADR-040) ----
+
+    @Test
+    fun `Audio only is listed after the picture profiles, with what it sends and no pressure tag`() {
+        show(CastSettings.default())
+        compose.onNodeWithText("Audio only").assertExists()
+        compose.onNodeWithText("sound only · low latency").assertExists()
+        compose.onNodeWithText("Android still asks to share your screen", substring = true).assertExists()
+        // The five picture profiles keep a pressure tag; Audio only, with no picture, keeps none.
+        assertEquals(5, compose.onAllNodes(hasText("BALANCED") or hasText("KEEP FRAME RATE") or hasText("KEEP RESOLUTION")).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `a screen cast - picking Audio only selects it for the next cast and steers nothing`() {
+        show(CastSettings.default(), casting = true, live = QualityLevel.PRESETS[1])
+        compose.onNodeWithText("Audio only").performClick()
+        assertEquals(listOf<ProfileSelection>(ProfileSelection.BuiltIn(QualityProfile.AUDIO_ONLY)), selected)
+        assertTrue("what a cast carries cannot change under it", applied.isEmpty())
+    }
+
+    @Test
+    fun `an audio-only cast - the list is for the next cast and STATUS says what runs`() {
+        val audioOnly = CastSettings.default().withSelection(ProfileSelection.BuiltIn(QualityProfile.AUDIO_ONLY))
+        show(audioOnly, casting = true, castingAudioOnly = true)
+        compose.onNode(hasText("Audio only") and isSelected()).assertExists()
+        compose.onNodeWithText("audio only").assertExists()
+        compose.onNodeWithText("For the next cast. This cast sends audio only.").assertExists()
+        compose.onNodeWithText("Sharp").performClick()
+        assertEquals(listOf<ProfileSelection>(ProfileSelection.BuiltIn(QualityProfile.SHARP)), selected)
+        assertTrue(applied.isEmpty())
+    }
+
+    @Test
+    fun `an audio-only cable cast - the list is the cable's and a pick is for the next cable cast`() {
+        val usedForCable = mutableListOf<ProfileSelection>()
+        compose.setContent {
+            CasterTheme {
+                QualityConsoleCard(
+                    casting = true,
+                    settings = CastSettings.default(),
+                    liveQuality = null,
+                    startedAtMillis = 0L,
+                    onSelect = { selected.add(it) },
+                    onApplyLive = { applied.add(it) },
+                    onAddProfile = {},
+                    onEditProfile = {},
+                    onDuplicateProfile = {},
+                    onDeleteProfile = {},
+                    cable = true,
+                    onUseForCable = { usedForCable.add(it) },
+                    castingAudioOnly = true,
+                )
+            }
+        }
+        compose.onNode(hasText("Capture") and isSelected()).assertExists()
+        compose.onNodeWithText("Audio only").performClick()
+        assertEquals(listOf<ProfileSelection>(ProfileSelection.BuiltIn(QualityProfile.AUDIO_ONLY)), usedForCable)
+        assertTrue(selected.isEmpty())
+        assertTrue(applied.isEmpty())
     }
 }

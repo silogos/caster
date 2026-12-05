@@ -114,18 +114,14 @@ pub(crate) fn remember_video_open(app: &tauri::AppHandle, open: bool) {
     }
 }
 
-/// "Open video": the native video window, and the sound with it.
+/// "Open video": the native video window, and the sound with it. A cast
+/// with sound and no picture has nothing to show (ADR-040).
 #[tauri::command]
 fn open_video(app: tauri::AppHandle) -> Result<(), String> {
-    remember_video_open(&app, true);
-    let handle = app.clone();
-    app.run_on_main_thread(move || {
-        video::open_video_window();
-        audio::set_window_open(true);
-        tray::sync_dock_icon(&handle);
-        let _ = handle.emit("video:window", serde_json::json!({ "open": true }));
-    })
-    .map_err(|e| e.to_string())
+    if audio::audio_only() {
+        return Err("This cast has no picture.".into());
+    }
+    set_video_window(&app, true, true)
 }
 
 /// "Close video": hides the window and silences the sound.
@@ -138,13 +134,26 @@ fn close_video(app: tauri::AppHandle) -> Result<(), String> {
 /// saved: "Close video", and a pairing that ended (Terminate on either side —
 /// there is no phone left to show).
 pub(crate) fn hide_video(app: &tauri::AppHandle) -> Result<(), String> {
-    remember_video_open(app, false);
+    set_video_window(app, false, true)
+}
+
+/// Shows or hides the video window, the sound following it (ADR-029). `save`
+/// records the state for the next launch; an audio-only cast hides the window
+/// without saving and shows it again when it ends (ADR-040).
+pub(crate) fn set_video_window(app: &tauri::AppHandle, open: bool, save: bool) -> Result<(), String> {
+    if save {
+        remember_video_open(app, open);
+    }
     let handle = app.clone();
     app.run_on_main_thread(move || {
-        video::close_video_window();
-        audio::set_window_open(false);
+        if open {
+            video::open_video_window();
+        } else {
+            video::close_video_window();
+        }
+        audio::set_window_open(open);
         tray::sync_dock_icon(&handle);
-        let _ = handle.emit("video:window", serde_json::json!({ "open": false }));
+        let _ = handle.emit("video:window", serde_json::json!({ "open": open }));
     })
     .map_err(|e| e.to_string())
 }

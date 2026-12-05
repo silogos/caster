@@ -26,4 +26,18 @@ class ShareConsentTest {
         // Both denied: a video-only, notification-less cast still reaches the consent.
         assertEquals(ShareStep.PROJECTION, nextShareStep(ShareStep.NOTIFICATIONS, recordAudioGranted = false, notificationsGranted = false))
     }
+
+    // ---- Audio only (ADR-040): the cast has nothing but its sound ----
+
+    @Test
+    fun `audio only asks for RECORD_AUDIO once, and a refusal ends the ladder before the screen dialog`() {
+        assertEquals("the ask comes first", ShareStep.RECORD_AUDIO, nextShareStep(null, recordAudioGranted = false, notificationsGranted = true, audioOnly = true))
+        assertEquals(null, nextShareStep(ShareStep.RECORD_AUDIO, recordAudioGranted = false, notificationsGranted = true, audioOnly = true))
+    }
+
+    @Test
+    fun `audio only with RECORD_AUDIO granted walks on as any cast`() {
+        assertEquals(ShareStep.PROJECTION, nextShareStep(null, recordAudioGranted = true, notificationsGranted = true, audioOnly = true))
+        assertEquals(ShareStep.NOTIFICATIONS, nextShareStep(ShareStep.RECORD_AUDIO, recordAudioGranted = true, notificationsGranted = false, audioOnly = true))
+    }
 }

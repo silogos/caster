@@ -53,12 +53,43 @@ class CastSettingsCodecTest {
     }
 
     @Test
-    fun `the document is version 9 and has no bitrate mode or leftover field`() {
+    fun `the document is version 10 and has no bitrate mode or leftover field`() {
         val document = CastSettingsCodec.encode(withProfiles)
-        assertTrue(document.contains(""""v":9"""))
+        assertTrue(document.contains(""""v":10"""))
         assertFalse(document.contains("struggle"))
         assertFalse(document.contains("bitrateMode"))
         assertFalse(document.contains("bitrateAuto"))
+    }
+
+    // ---- v10: a profile's audioOnly (ADR-040) ----
+
+    @Test
+    fun `an audio-only profile survives storage, selected or the cable's`() {
+        val mine = CastSettings.default()
+            .withProfileAdded("Music", QualityProfile.SHARP.toValues().copy(audioOnly = true))
+        val id = mine.customProfiles.single().id
+        val picked = mine.withCableSelection(ProfileSelection.Custom(id))
+        assertEquals(picked, CastSettingsCodec.decode(CastSettingsCodec.encode(picked)))
+        assertTrue(picked.active.audioOnly)
+        assertTrue(picked.toConfig().audioOnly)
+        assertTrue(picked.cableActive.audioOnly)
+        assertTrue(picked.toCableConfig().audioOnly)
+        val builtIn = mine.copy(selection = ProfileSelection.BuiltIn(QualityProfile.AUDIO_ONLY))
+        assertEquals(builtIn, CastSettingsCodec.decode(CastSettingsCodec.encode(builtIn)))
+        assertTrue(builtIn.toConfig().audioOnly)
+    }
+
+    /** The v9 document a tablet carried: profiles without `audioOnly`. */
+    private val v9 = """{"v":9,"selected":"custom:1","profiles":[{"id":1,"name":"Custom 1","values":{"longEdgePx":1920,"fps":60,"bitrateMinBps":8000000,"bitrateMaxBps":12000000,"degradationStrategy":"framerate","autoQuality":false,"encoderImpl":"hardware","preferredCodec":"h264","h264HighProfile":true,"encoderFpsLimit":null,"lowLatencyGameAudio":true}}],"gameAudio":true,"mic":false,"micDevice":"builtin","cable":"builtin:capture"}"""
+
+    @Test
+    fun `a v9 document reads as a picture cast and is written back as today's`() {
+        val settings = CastSettingsCodec.decode(v9)!!
+        assertEquals(false, settings.active.audioOnly)
+        assertEquals(false, settings.toConfig().audioOnly)
+        assertEquals(false, settings.cableActive.audioOnly)
+        assertEquals(ProfileSelection.BuiltIn(QualityProfile.CAPTURE), settings.cableSelection)
+        assertEquals(settings, CastSettingsCodec.decode(CastSettingsCodec.encode(settings)))
     }
 
     @Test
@@ -75,8 +106,8 @@ class CastSettingsCodecTest {
 
     @Test
     fun `a version this build does not know decodes to null`() {
-        assertNull(CastSettingsCodec.decode(CastSettingsCodec.encode(withProfiles).replace(""""v":9""", """"v":10""")))
-        assertNull(CastSettingsCodec.decode(CastSettingsCodec.encode(withProfiles).replace(""""v":9""", """"v":0""")))
+        assertNull(CastSettingsCodec.decode(CastSettingsCodec.encode(withProfiles).replace(""""v":10""", """"v":11""")))
+        assertNull(CastSettingsCodec.decode(CastSettingsCodec.encode(withProfiles).replace(""""v":10""", """"v":0""")))
     }
 
     @Test

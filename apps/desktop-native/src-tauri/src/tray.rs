@@ -81,9 +81,13 @@ impl TrayModel {
 
 /// `Connected to <name> — 1920×1200 · 60 fps · balanced · audio · mic`
 /// — the exact separators of the Electron receiver's `sessionInfoLine.ts`
-/// (× U+00D7, · U+00B7, — U+2014).
+/// (× U+00D7, · U+00B7, — U+2014). A cast with sound and no picture says
+/// `audio only` where the size would be (ADR-040).
 pub fn session_info_line(name: &str, info: &Value) -> String {
     let mut parts = Vec::new();
+    if info["video"].as_bool() == Some(false) {
+        parts.push("audio only".to_string());
+    }
     if let (Some(w), Some(h)) = (info["width"].as_i64(), info["height"].as_i64()) {
         parts.push(format!("{w}×{h}"));
     }
@@ -308,6 +312,8 @@ mod tests {
     fn session_info_line_matches_the_receiver_ui() {
         let info = json!({ "profile": "performance", "width": 1280, "height": 720, "fps": 30, "gameAudio": true, "mic": true });
         assert_eq!(session_info_line("TB321FU", &info), "Connected to TB321FU — 1280×720 · 30 fps · performance · audio · mic");
+        let audio_only = json!({ "profile": "audio-only", "video": false, "gameAudio": true, "mic": false });
+        assert_eq!(session_info_line("TB321FU", &audio_only), "Connected to TB321FU — audio only · audio-only · audio");
     }
     #[test]
     fn the_dock_icon_follows_either_window() {

@@ -114,6 +114,7 @@ fun AddProfileContent(
         )
 
         // What will be copied: the picture, then what it gives up and its encoder.
+        // An audio-only profile has no picture (ADR-040): its line says how its sound travels.
         Surface(
             shape = RoundedCornerShape(10.dp),
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f),
@@ -122,7 +123,9 @@ fun AddProfileContent(
                 .padding(top = 14.dp),
         ) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                for (line in listOf(profileSpec(values), behaviourSummary(values))) {
+                for (line in listOf(profileSpec(values), behaviourSummary(values)).filterIndexed { index, _ ->
+                    index == 0 || !values.audioOnly
+                }) {
                     Text(
                         text = line,
                         fontSize = 12.sp,

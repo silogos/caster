@@ -50,7 +50,7 @@ Until `auth-ok` succeeds, the desktop accepts **only** `hello`, `auth` — anyth
 | `sdp-offer` | m→d | `{pc, sdp}` | SDP offer. `pc` ∈ `"media"` \| `"mic"`. |
 | `sdp-answer` | d→m | `{pc, sdp}` | SDP answer. |
 | `ice` | both | `{pc, candidate}` | Trickled candidate; `candidate: null` marks end-of-gathering for that `pc`. The candidate value is the platform candidate object serialized as JSON (RTCIceCandidateInit-shaped on the desktop, the libwebrtc equivalent on mobile); signaling treats it as **opaque** and relays it verbatim — the concrete shape is exercised from Phase 5 on. |
-| `session-info` | m→d | `{profile, width, height, fps, gameAudio, mic}` | Display-only summary for the desktop status line. **Not** configuration — the desktop never acts on it beyond showing text. |
+| `session-info` | m→d | `{profile, width, height, fps, gameAudio, mic, video?}` | Display-only summary for the desktop status line. **Not** configuration — the desktop never acts on it beyond showing text. `video: false` marks an audio-only cast ([ADR-040](../decisions/ADR-040-a-cast-can-send-sound-without-a-picture.md)); then `width`, `height` and `fps` are omitted. Absent means a picture cast, which is every phone before it. |
 | `vc-query` | m→d | `{}` | **Proto 2** ([ADR-007](../decisions/ADR-007-virtual-camera.md)): re-send `vc-status`. The phone sends it at cast start and after every re-auth, so the toggle stays truthful across reconnects. |
 | `vc-start` / `vc-stop` | m→d | `{}` | **Proto 2**: turn the desktop's virtual camera on/off. `vc-start` while the DirectShow filter is unregistered first triggers the desktop's one-time elevated registration, then the camera is created — the phone just waits for the next `vc-status`. |
 | `vc-status` | d→m | `{available, needsRegistration, active}` | **Proto 2**: the desktop's virtual-camera state, sent as the `vc-query` reply and on every change. `available:false` (non-Windows-x64 desktop, DLL missing) hides the phone UI; `needsRegistration:true` shows the one-time-setup copy; `active:true` mirrors the camera. The desktop only sends/processes `vc-*` on connections that negotiated proto ≥ 2. |
@@ -65,10 +65,12 @@ Until `auth-ok` succeeds, the desktop accepts **only** `hello`, `auth` — anyth
 
 libwebrtc/Electron constraint: one AudioDeviceModule per PeerConnectionFactory, and all local audio tracks in a factory share that single recorder — so two independent audio sources cannot live in one PeerConnection. Therefore:
 
-- **`media` PC** (factory A): screen video + **game audio** (custom playback-capture ADM).
+- **`media` PC** (factory A): screen video + **game audio** (custom playback-capture ADM). In an audio-only cast the same pc carries **game audio alone**: the offer has no `m=video` line and no video track exists on the phone.
 - **`mic` PC** (factory B): microphone (standard `JavaAudioDeviceModule`) — implemented in Phase 8, built/torn down on demand by the mobile's live mic toggle; the desktop answers it on its own answerer, independently of the media pc.
 
 Both are signaled over the same WebSocket with the `pc` discriminator; ICE/DTLS cost of the second connection is negligible on LAN. Full rationale, alternatives, and the validation spike: [ADR-003](../decisions/ADR-003-two-audio-track-architecture.md).
+
+**An audio-only cast** ([ADR-040](../decisions/ADR-040-a-cast-can-send-sound-without-a-picture.md)) changes no message. The phone picks it with its profile (`audioOnly`), builds the media pc with the audio track and, for a Low latency profile, the `game-audio` DataChannel, and sends an offer with no video section. The receiver learns the kind of cast from that offer, not from `session-info`: a media pc that connects with no `m=video` line is an audio-only cast, and its sound plays without the video window. The ICE-restart ladder, the re-auth rules and the drop window are the same as for any cast.
 
 ### Roles and negotiation
 

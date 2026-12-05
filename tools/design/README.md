@@ -2,6 +2,8 @@
 
 `designs/mobile-app.figcraft` is the mobile app **as it ships** (the amber broadcast console), measured from the real Compose UI rather than redrawn, and built the way a designer builds in Figma: **nested auto-layout frames**, not absolutely placed layers. Regenerate it after a UI change, so the design and the app never drift apart.
 
+**The design file changes first.** A change to what the user sees is drawn here as a design page — screens, Android's own dialogs where they sit in the flow, the phone ↔ Mac flow, decisions and open questions — and reviewed by the product owner *before* the code is written. The code follows the page, and the "as shipped" page is re-measured from the built app afterwards.
+
 **Compose → auto layout:**
 
 | Compose | FigCraft |
@@ -37,7 +39,7 @@
    ```
 
    This produces three pages (one measured, then one per `--spec`):
-   - **Mobile · as shipped:** twelve states. Row 1 is Home: standby, starting, on air, auto quality stepped down, fault, saved/offline, reconnect failed, and mic needs permission. Row 2 is Profile · Edit (one of the user's profiles, ADR-024) plus Scan: camera permission, pairing, and failed.
+   - **Mobile · as shipped:** fifteen states. Row 1 is Home: standby, starting, on air, auto quality stepped down, fault, saved/offline, reconnect failed, mic needs permission, and — since ADR-040 (2026-12-05) — **Audio only** picked (13: **Share audio**) and on air with it (14: **Stop sharing audio**, the readout `audio only`, no encoder or adaptive rows). Row 2 is Profile · Edit (one of the user's profiles, ADR-024), the same with **Audio only** switched on (15: the Audio card alone), and Scan: camera permission, pairing, and failed. Every Home state's profile list now ends with the **Audio only** built-in.
    - **Group F · UX & a11y:** the accessibility spec, copied in. It comes from `build_group_f_spec.py`, which writes `designs/mobile-ux-a11y.figcraft`. Its layers are auto layout too, placed by `autolayout.solve()`, so nothing is hand-placed; only the annotations (badges, 48dp outlines) are absolute.
    - **Mobile design v2 · custom profiles (draft, #165):** a proposal, not the shipped UI: the profile list on Home, editing and adding a profile, the row menu, and Home without an Advanced page (a profile holds every picture setting; “Under network pressure” and “Automatic quality” are drawn as one field). Its last frame lists the issue's open questions and what the draft assumes for each. It comes from `build_custom_profiles_spec.py` and lives only as a page of this file.
 
@@ -116,6 +118,30 @@ python3 -I tools/design/build_desktop_caster_install.py designs/desktop-signal-d
 
 ```bash
 python3 -I tools/design/build_desktop_obs_camera.py designs/desktop-signal-deck.figcraft   # 25–26 (needs 21)
+```
+
+## A cast with sound and no picture (ADR-040)
+
+Two pages for [ADR-040](../../docs/decisions/ADR-040-a-cast-can-send-sound-without-a-picture.md). **They were drawn after the code**, which is against the rule above: the product owner had to remind for them on 2026-12-05. They are now the design the code is checked against; whatever a review changes in them, the code follows.
+
+`build_audio_only_spec.py` writes the page **"Mobile design v9 · Audio only — sound with no picture (ADR-040)"** into `designs/mobile-app.figcraft`, in the same DSL and auto layout as the pages before it:
+
+- **A · Wi-Fi:** A1 Home with **Audio only** picked (last in the list, no pressure tag, its intent line says Android will still ask to share the screen) and **Share audio**; A2 Android's microphone question and A3 its screen-sharing consent; A4 ON AIR with **Stop sharing audio**, the STATUS readout `audio only`, no encoder or adaptive row, and the foot "For the next cast. This cast sends audio only."
+- **B · The cable:** the same Home with the CABLE tag on **Audio only**, on air, and the Mac's deck in line.
+- **C · When it cannot start or carry on:** audio access refused (a card above the connection card), "The audio cast was stopped.", the five-minute wait (ADR-036), the notification's audio words, and the profile editor with **Audio only** switched on.
+- **FLOW:** what happens on each side, step by step, naming the screen and the desktop frame. **DECISIONS** and **OPEN** follow it; the first open item is the device check that decides the design.
+
+```bash
+python3 -I tools/design/build_audio_only_spec.py /tmp/audio-only.figcraft --into designs/mobile-app.figcraft
+python3 -I tools/design/check_auto_layout.py designs/mobile-app.figcraft --page 7
+```
+
+Renders: `designs/preview/mobile-audio-only.png` (A and B), `mobile-audio-only-limits.png` (C), `mobile-audio-only-flow.png`, `mobile-audio-only-notes.png`.
+
+`build_desktop_audio_only.py` draws the receiver's side as frames **27–28** of `designs/desktop-signal-deck.figcraft`, copied from frame 21 (cable, on air) and changed only where the cast has no picture: the card's line says **Audio only** instead of a size, the STATUS readout says `Audio only · USB` (27, cable) or `Audio only` (28, Wi-Fi), **Open video** is disabled at 45 % with the hint "This cast has no picture.", and the sound line says "Playing on this computer." ON AIR, the clock and the AUDIO chip are as in any cast. The video window is not drawn: the receiver hides it while such a cast runs and shows it again afterwards. Absolute layers, like frames 07–26, so `check_auto_layout.py` does not apply. Render: `designs/preview/desktop-27-28-audio-only.png`.
+
+```bash
+python3 -I tools/design/build_desktop_audio_only.py designs/desktop-signal-deck.figcraft   # 27–28 (needs 21)
 ```
 
 ## The app icon
