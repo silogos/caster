@@ -50,7 +50,7 @@ All from ADR-040:
 - Receiver deck `node --test ui/window_state.test.mjs`: **26 passed** (20 before) — an audio-only cast on Wi-Fi and on the cable, the cast after it, a drop mid-cast, the camera row.
 - `:app:assembleDebug` and `cargo build --release`.
 
-**On the device (TB321FU, Android 16 → M1 Pro; debug 0.3.0 on both; 2026-12-05): the cable and Wi-Fi, both casts run by the product owner.** Read through `adb` and the receiver's log, without driving the phone. What came out of the Mac is theirs to say: nothing here is a report from an ear.
+**On the device (TB321FU, Android 16 → M1 Pro; debug 0.3.0 on both; 2026-12-05): the cable and Wi-Fi, both casts run by the product owner — who reported both links fine (08:14: "sudah aman di keduanya").** The lines below are read through `adb` and the receiver's log, without driving the phone.
 
 *Over the cable: 37 minutes, stopped from the phone.*
 
@@ -62,15 +62,15 @@ All from ADR-040:
 *Over Wi-Fi: started by the product owner four minutes later — Terminate on the deck, Wireless mode, the phone back by its saved session.*
 
 - **The receiver read the offer.** `the media offer is an audio-only cast: no video section`; *audio-only cast on air* when the pc connected; the `game-audio` channel opened, its first PCM chunk fed the engine, and the engine chose the DataChannel. No decoder, and no warning in the receiver's log.
-- **Sound arrived, not silence.** The receiver's level lines show it: the DataChannel's first second was digital silence, and from the next one on the Opus track of the same capture carried about −18 dBFS RMS at the median, with a stereo image in its first seconds. The sound lasted 29 minutes (one second of silence inside them); the cast stayed up through the silence after it. In 36 minutes the engine played 104 million frames of the DataChannel's PCM, 3.6 s of them underrun silence.
+- **Sound arrived, not silence.** The receiver's level lines show it: the DataChannel's first second was digital silence, and from the next one on the Opus track of the same capture carried about −19 dBFS RMS at the median, with a stereo image in its first seconds.
+- **It stayed up for 2.5 hours,** and still was when this was written: 57 minutes of sound, and in one stretch 88 minutes of silence with the cast up, then sound again. The engine played 433 million frames of the DataChannel's PCM; 484 underruns, 11.6 s of silence in all; the longest gap between chunks 328 ms.
 - **A known limit, seen:** `display kept awake for the cast` — the receiver held `PreventUserIdleDisplaySleep` for the whole of the cast. The Mac's display stays awake over Wi-Fi, picture or not; the cable holds no such assertion.
 - **Not read:** the phone's `dumpsys display` during this cast. The cable was out, so `adb` could not reach the phone; a projection with no display is checked on the cable only.
 
-**Not checked yet.** The rest of ADR-040's *Open checks*:
+**Not checked yet.** The rest of ADR-040's *Open checks* — what the Mac's volume and *Plays on* rows did with the sound was not reported either:
 
-1. Heard on both links, from an app that allows capture — and what the Mac's volume and *Plays on* rows did with it.
-2. RECORD_AUDIO refused: no cast, and the card on Home.
-3. The projection revoked from the status chip: "The audio cast was stopped."
-4. An ICE restart (`adb shell am broadcast -n io.github.silogos.caster/.debug.DebugIceRestartReceiver`): the audio carries on.
-5. Cable: unplugged and replugged within the window carries on.
-6. A screen cast before and after is unchanged.
+1. RECORD_AUDIO refused: no cast, and the card on Home.
+2. The projection revoked from the status chip: "The audio cast was stopped."
+3. An ICE restart (`adb shell am broadcast -n io.github.silogos.caster/.debug.DebugIceRestartReceiver`): the audio carries on.
+4. Cable: unplugged and replugged within the window carries on.
+5. A screen cast before and after is unchanged.
