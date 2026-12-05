@@ -1,6 +1,6 @@
 # ADR-040: A cast can send sound without a picture
 
-- **Status:** proposed (2026-12-05). The product owner chose the direction and approved the plan: a mode inside the one Caster app, on both links, on the capture path that exists. It becomes accepted on their review. Amends [ADR-029](ADR-029-sound-follows-syphon-and-a-chosen-output.md) (sound follows the picture) and extends [ADR-024](ADR-024-custom-profiles.md) (what a profile holds). Tracking: issue #216; [roadmap](../development/roadmap.md) Feature 2026-12a.
+- **Status:** accepted (2026-12-06, product owner: "sudah aman di keduanya"). They chose the direction and approved the plan on 2026-12-05, ran both links on the device the same day, and asked for the release the next morning. Amends [ADR-029](ADR-029-sound-follows-syphon-and-a-chosen-output.md) (sound follows the picture) and extends [ADR-024](ADR-024-custom-profiles.md) (what a profile holds). Tracking: issue #216; [roadmap](../development/roadmap.md) Feature 2026-12a.
 
 ## Context
 
@@ -53,14 +53,14 @@ So an offer with audio and no video was already accepted on the Mac, and its sou
 
 ## Open checks
 
-*First results, 2026-12-05: TB321FU (Android 16) → M1 Pro, debug build 0.3.0 on both sides — 37 minutes over the cable, then a cast over Wi-Fi, both started by the product owner, who reported both links fine. Read through `adb` and the receiver's log. The rest waits for the cable to be back in `adb`'s reach, and for the lock screen.*
+*Results, 2026-12-05: TB321FU (Android 16) → M1 Pro, debug build 0.3.0 on both sides. Four casts were run by the product owner and read through `adb` and the receiver's log. The last word on sound is theirs (08:14: "sudah aman di keduanya"). The three unchecked lines were not run before the release was asked for.*
 
 - [x] A projection with no VirtualDisplay **stays up** on the TB321FU (Android 16): over the cable, for 37 minutes, until the phone stopped it. `dumpsys media_projection` held one Caster projection of `TYPE_SCREEN_CAPTURE`; `dumpsys display` showed one display device and no `VirtualDisplayDevice` at 13 s, 37 s and 36 min; `UsbCastService` was the foreground service at 35 min. The receiver logged the `cast-start` as audio-only, *audio-only cast on air* and the first game-audio chunk feeding the engine, and no decoder. The fallback of decision 3 is not needed for this.
-- [x] Wi-Fi: **the receiver takes the offer for what it is, and sound reaches the output.** *The media offer is an audio-only cast: no video section*; *audio-only cast on air* when the pc connected; the `game-audio` channel opened and its PCM fed the engine, which chose the DataChannel. The level lines show what arrived: digital silence for the first second, then sound — the Opus track of the same capture at about −19 dBFS RMS at the median, a stereo image in its first seconds. The cast ran for 2.5 hours and was still up when this was written: 57 minutes of sound and, in one stretch, 88 minutes of silence with the cast up; 11.6 s of underrun silence in all, and no warning in the receiver's log. `Display kept awake for the cast`: the known limit. Not read: the phone's `dumpsys display` during this cast, because the cable was out and `adb` could not reach it. The projection without a display is checked on the cable only.
+- [x] Wi-Fi: **the receiver takes the offer for what it is, and sound reaches the output.** *The media offer is an audio-only cast: no video section*; *audio-only cast on air* when the pc connected; the `game-audio` channel opened and its PCM fed the engine, which chose the DataChannel. The level lines show what arrived: digital silence for the first second, then sound — the Opus track of the same capture at about −19 dBFS RMS at the median, a stereo image in its first seconds. The cast ran for 2 h 49 min, until the phone's connection dropped: 74 minutes of sound and, in one stretch, 88 minutes of silence with the cast up; 574 underruns, 15.2 s of silence in all, and no warning in the receiver's log. It ended as decided: *audio-only cast ended* and *display sleep allowed again* when the pc disconnected. `Display kept awake for the cast` for the whole time: the known limit. Not read: the phone's `dumpsys display` during this cast, because the cable was out and `adb` could not reach it. The projection without a display is checked on the cable only.
 - [x] Cable: **Stop** ends the cast. Stopped from the phone at minute 37: the receiver logged *cast stopped by the phone* and *audio-only cast ended*, and the phone released its projection. The window that comes back was not tried: it was closed before the cast.
 - [x] **Heard on both links.** The product owner, after both casts (2026-12-05, 08:14): "sudah aman di keduanya" — fine on both. The receiver's lines agree for Wi-Fi. The cable path logs no level, so for it this report is the evidence.
-- [ ] Cable: unplug and replug within the window carries on.
-- [ ] A denied RECORD_AUDIO starts no cast and shows the message.
-- [ ] A revoked projection ends the cast with the audio message.
-- [ ] An ICE restart keeps the audio running.
-- [ ] A screen cast is unchanged.
+- [x] A screen cast is unchanged. Over the cable, on the same builds, after the audio-only casts: 1920×1200 at 60 fps for 75 minutes, Syphon publishing and OBS Virtual Camera tried; then the cable was unplugged and replugged, and the cast was back 13 s later and ran 64 minutes more, until the receiver was quit. 446,400 frames to Syphon, 49 dropped.
+- [ ] Cable: unplug and replug within the window **during an audio-only cast**. The replug happened in a screen cast only (the line above).
+- [ ] A denied RECORD_AUDIO starts no cast and shows the message. Not tried.
+- [ ] A revoked projection ends the cast with the audio message. Not tried.
+- [ ] An ICE restart keeps the audio running. Not tried.
